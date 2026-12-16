@@ -1,0 +1,79 @@
+tagline = "Rust port of spomky-labs/pki-framework: ASN.1 DER, PEM, X.509 certificates, CSRs, and RFC 5280 path validation."
+lead = "Encodes and decodes strict ASN.1 DER and PEM bundles, parses and signs cryptographic keys, X.501 names, X.509 v3 certificates, 20 standard extensions, PKCS#10 CSRs, and RFC 5755 attribute certificates, and runs RFC 5280 certification-path validation. Enforces bounded decode depth, element counts, strict DER rules, and explicit trust anchors. Verified against 204 PHP-generated fixtures."
+install = "cargo add --git https://github.com/bowerbird-si/laravel-rust-pki laravel-rust-pki"
+
+[[feature]]
+title = "Strict ASN.1 DER and linear-time PEM"
+text = "Encodes and decodes all universal and tagged DER types with bounded input length, nesting depth, and element counts, rejecting BER indefinite lengths, non-minimal encodings, and unpadded Base64."
+
+[[feature]]
+title = "Vetted RustCrypto primitives"
+text = "Signs and verifies RSA PKCS#1 v1.5, ECDSA (P-256, P-384, P-521, secp256k1), Ed25519, and Ed448 with RustCrypto crates and automatic private-key zeroization on drop."
+
+[[feature]]
+title = "X.509 v3 certificates, extensions, and CSRs"
+text = "Preserves verbatim TBSCertificate DER for signature verification, supports 20 standard extensions, verifies PKCS#10 CSRs, and strips sensitive CA extensions in TbsCertificate::from_csr."
+
+[[feature]]
+title = "RFC 5280 path building and validation"
+text = "Enforces explicit trust anchors, RFC 4518 name chaining, validity windows, BasicConstraints, KeyUsage, NameConstraints, signature/key-size policies, and bounded PolicyTree evaluation."
+
+[[feature]]
+title = "RFC 5755 attribute certificates"
+text = "Builds, signs, parses, and validates v2 attribute certificates including holder/issuer path verification, Attribute Authority profile rules, TargetInformation, and critical extension checks."
+
+[[feature]]
+title = "Framework-free core plus Laravel 0.3 adapter"
+text = "Use laravel-rust-pki-core standalone or register PkiServiceProvider for typed PKI_* environment configuration, trust-anchor loading, and container-bound PkiService."
+
+[[example]]
+title = "Encode and decode strict ASN.1 DER"
+text = "Encode universal ASN.1 elements to canonical DER and decode untrusted bytes under explicit DecodeLimits."
+lang = "rust"
+code = """
+use laravel_rust_pki::asn1::{Asn1Integer, DecodeLimits, Element, ObjectIdentifier};
+
+fn round_trip() -> Result<Vec<u8>, laravel_rust_pki::PkiError> {
+    let seq = Element::Sequence(vec![
+        Element::ObjectIdentifier(ObjectIdentifier::new("1.2.840.113549.1.1.11")?),
+        Element::Integer(Asn1Integer::from_i64(2048)),
+    ]);
+    let der = seq.to_der();
+    let decoded = Element::from_der_exact_with_limits(&der, DecodeLimits::default())?;
+    Ok(decoded.to_der())
+}
+"""
+
+[[example]]
+title = "Validate a certificate chain against a trust anchor"
+text = "Build and validate the shortest RFC 5280 certification path using a hardened signature and key-size policy."
+lang = "rust"
+code = """
+use laravel_rust_pki::x509::{Certificate, CertificateBundle, CertificationPath, PathValidationConfig};
+use laravel_rust_pki::UtcDateTime;
+
+fn verify_leaf(ca_pem: &str, leaf_pem: &str, at: UtcDateTime) -> Result<String, Box<dyn std::error::Error>> {
+    let ca = Certificate::from_pem_str(ca_pem)?;
+    let leaf = Certificate::from_pem_str(leaf_pem)?;
+    let path = CertificationPath::to_target(&leaf, &CertificateBundle::new(vec![ca]), None)?;
+    let validated = path.validate_default(&PathValidationConfig::hardened().with_date_time(at))?;
+    Ok(validated.certificate().tbs_certificate().subject().to_string())
+}
+"""
+
+[[example]]
+title = "Register PkiServiceProvider in Laravel"
+text = "Discover PKI_* environment settings, load trust anchors at boot, and bind PkiService as a singleton."
+lang = "rust"
+code = """
+use laravel::Application;
+use laravel_rust_pki::PkiServiceProvider;
+
+fn create_app() -> Application {
+    Application::configure()
+        .with_providers(|providers| {
+            providers.add(PkiServiceProvider::new());
+        })
+        .create()
+}
+"""
