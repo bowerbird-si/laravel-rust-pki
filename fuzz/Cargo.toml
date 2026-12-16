@@ -1,0 +1,40 @@
+[package]
+name = "laravel-rust-pki-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+laravel-rust-pki-core = { path = "../crates/laravel-rust-pki-core" }
+
+[[bin]]
+name = "parse_asn1"
+path = "fuzz_targets/parse_asn1.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_pem"
+path = "fuzz_targets/parse_pem.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_dn"
+path = "fuzz_targets/parse_dn.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_x509"
+path = "fuzz_targets/parse_x509.rs"
+test = false
+doc = false
+bench = false

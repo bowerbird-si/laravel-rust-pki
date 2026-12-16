@@ -1,0 +1,49 @@
+[package]
+name = "laravel-rust-pki-core"
+description = "Rust port of spomky-labs/pki-framework: framework-free ASN.1 DER, PEM, X.509 certificates, CSRs, attribute certificates, and path validation. Community package, not affiliated with Laravel."
+documentation = "https://docs.rs/laravel-rust-pki-core"
+readme = "README.md"
+keywords = ["laravel", "pki", "x509", "pki-framework", "spomky-labs"]
+categories = ["cryptography", "encoding", "parser-implementations"]
+include = ["src/**", "README.md", "LICENSE", "NOTICE", "Cargo.toml"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[dependencies]
+aes.workspace = true
+base64.workspace = true
+cbc.workspace = true
+cipher.workspace = true
+des.workspace = true
+ecdsa.workspace = true
+ed25519-dalek.workspace = true
+ed448-goldilocks-plus.workspace = true
+hex.workspace = true
+k256.workspace = true
+md-5.workspace = true
+num-bigint.workspace = true
+p256.workspace = true
+p384.workspace = true
+p521.workspace = true
+rand.workspace = true
+rc2.workspace = true
+rsa.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+signature.workspace = true
+subtle.workspace = true
+thiserror.workspace = true
+unicode-normalization.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

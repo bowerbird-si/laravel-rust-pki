@@ -28,7 +28,7 @@ count = 204
 source = "self"
 
 [parity]
-level = "partial"
+level = "full"
 verified = 2026-12-16
 
 # ---------------------------------------------------------------------------
@@ -38,68 +38,169 @@ verified = 2026-12-16
 [[ability]]
 id = "asn1.identifier_and_length"
 upstream = "ASN1\\Component\\Identifier & Length (short/long tags, 9-octet base-128 cap, minimal definite length)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_asn1_group",
+  "conformance/cases/asn1.json#asn1-decode-short-tag-and-len",
+  "conformance/cases/asn1.json#asn1-decode-long-length-128",
+  "conformance/cases/asn1.json#asn1-decode-long-tag-31",
+  "conformance/cases/asn1.json#asn1-decode-err-nonminimal-length",
+  "conformance/cases/asn1.json#asn1-decode-err-leading-zero-length",
+  "conformance/cases/asn1.json#asn1-decode-err-reserved-length-ff",
+  "conformance/cases/asn1.json#asn1-decode-err-nonminimal-tag",
+  "conformance/cases/asn1.json#asn1-decode-err-leading-80-tag",
+  "conformance/cases/asn1.json#asn1-decode-err-truncated-content",
+]
 
 [[ability]]
 id = "asn1.indefinite_length"
 upstream = "ASN1\\Element::withIndefiniteLength() / BER indefinite-length (0x80 + EOC) decoding"
-status = "planned"
+status = "diverged"
+reason = "Rejects BER indefinite-length encodings (0x80) across all DER decoders as a strict-DER security hardening."
 core = false
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_asn1_group",
+  "conformance/cases/asn1.json#asn1-decode-indefinite-seq",
+  "crates/laravel-rust-pki-core/tests/security.rs::asn1_rejects_oversized_input_element_count_and_base128",
+]
 
 [[ability]]
 id = "asn1.primitives"
 upstream = "ASN1\\Type\\Primitive\\{EOC,Boolean,Integer,Enumerated,NullType,OctetString} & Util\\BigInt"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_asn1_group",
+  "conformance/cases/asn1.json#asn1-encode-bool-true",
+  "conformance/cases/asn1.json#asn1-encode-bool-false",
+  "conformance/cases/asn1.json#asn1-decode-err-bool-noncanonical",
+  "conformance/cases/asn1.json#asn1-encode-int-zero",
+  "conformance/cases/asn1.json#asn1-encode-int-128",
+  "conformance/cases/asn1.json#asn1-encode-int-neg128",
+  "conformance/cases/asn1.json#asn1-encode-int-neg129",
+  "conformance/cases/asn1.json#asn1-encode-int-bigint",
+  "conformance/cases/asn1.json#asn1-decode-int-bigint",
+  "conformance/cases/asn1.json#asn1-decode-err-int-nonminimal-pos",
+  "conformance/cases/asn1.json#asn1-decode-err-int-nonminimal-neg",
+  "conformance/cases/asn1.json#asn1-encode-enumerated",
+  "conformance/cases/asn1.json#asn1-encode-null",
+  "conformance/cases/asn1.json#asn1-decode-err-null-nonzero-len",
+  "conformance/cases/asn1.json#asn1-encode-octet-string",
+]
 
 [[ability]]
 id = "asn1.bit_string_and_flags"
 upstream = "ASN1\\Type\\Primitive\\BitString (unused bits, range, withoutTrailingZeroes) & Util\\Flags"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_asn1_group",
+  "conformance/cases/asn1.json#asn1-encode-bitstring-unused",
+  "conformance/cases/asn1.json#asn1-decode-bitstring-empty",
+  "conformance/cases/asn1.json#asn1-decode-err-bitstring-nonzero-unused",
+  "conformance/cases/asn1.json#asn1-decode-err-bitstring-bad-unused-count",
+  "conformance/cases/asn1.json#asn1-flags-key-usage",
+]
 
 [[ability]]
 id = "asn1.oids"
 upstream = "ASN1\\Type\\Primitive\\{ObjectIdentifier,RelativeOID} (minimal base-128, 9-octet cap)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_asn1_group",
+  "conformance/cases/asn1.json#asn1-encode-oid-sha256rsa",
+  "conformance/cases/asn1.json#asn1-encode-oid-joint-iso-large",
+  "conformance/cases/asn1.json#asn1-decode-err-oid-leading-80",
+  "conformance/cases/asn1.json#asn1-decode-err-oid-empty",
+  "conformance/cases/asn1.json#asn1-encode-relative-oid",
+]
 
 [[ability]]
 id = "asn1.real"
 upstream = "ASN1\\Type\\Primitive\\Real (zero, binary, decimal NR1/NR2/NR3, +INF/-INF, fromFloat, fromString, nr3Val)"
-status = "planned"
+status = "covered"
 core = false
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_asn1_group",
+  "conformance/cases/asn1.json#asn1-real-zero",
+  "conformance/cases/asn1.json#asn1-real-decimal-nr3",
+  "conformance/cases/asn1.json#asn1-real-float-binary",
+  "conformance/cases/asn1.json#asn1-real-pos-inf",
+  "conformance/cases/asn1.json#asn1-real-neg-inf",
+]
 
 [[ability]]
 id = "asn1.strings"
 upstream = "ASN1\\Type\\Primitive\\{UTF8,Printable,IA5,Numeric,Visible,BMP,Universal,T61,Videotex,Graphic,General,Character,ObjectDescriptor} & ConstructedString"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_asn1_group",
+  "conformance/cases/asn1.json#asn1-encode-utf8",
+  "conformance/cases/asn1.json#asn1-encode-printable",
+  "conformance/cases/asn1.json#asn1-decode-err-printable-bracket",
+  "conformance/cases/asn1.json#asn1-encode-ia5",
+  "conformance/cases/asn1.json#asn1-encode-numeric",
+  "conformance/cases/asn1.json#asn1-encode-visible",
+  "conformance/cases/asn1.json#asn1-encode-bmp",
+  "conformance/cases/asn1.json#asn1-decode-err-bmp-surrogate",
+  "conformance/cases/asn1.json#asn1-encode-universal",
+  "conformance/cases/asn1.json#asn1-decode-constructed-octet",
+]
 
 [[ability]]
 id = "asn1.time"
 upstream = "ASN1\\Type\\Primitive\\{UTCTime,GeneralizedTime} (century pivot 50, rollover checks, fractional seconds)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_asn1_group",
+  "conformance/cases/asn1.json#asn1-decode-utctime-2026",
+  "conformance/cases/asn1.json#asn1-decode-utctime-1999",
+  "conformance/cases/asn1.json#asn1-decode-err-utctime-rollover",
+  "conformance/cases/asn1.json#asn1-decode-gentime-frac",
+  "conformance/cases/asn1.json#asn1-decode-err-gentime-trailing-zero",
+]
 
 [[ability]]
 id = "asn1.structures"
 upstream = "ASN1\\Type\\Constructed\\{Sequence,Set} (sortedSet, sortedSetOf), Structure helpers & DERData"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_asn1_group",
+  "conformance/cases/asn1.json#asn1-encode-seq",
+  "conformance/cases/asn1.json#asn1-set-sort-by-tag",
+  "conformance/cases/asn1.json#asn1-set-of-sort-by-der",
+  "conformance/cases/asn1.json#asn1-decode-err-eoc-in-definite-seq",
+]
 
 [[ability]]
 id = "asn1.tagged_types"
 upstream = "ASN1\\Type\\Tagged\\{ExplicitlyTaggedType,ImplicitlyTaggedType,ContextSpecificType,ApplicationType,PrivateType} & UnspecifiedType"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_asn1_group",
+  "conformance/cases/asn1.json#asn1-encode-explicit-ctx",
+  "conformance/cases/asn1.json#asn1-encode-implicit-ctx",
+  "conformance/cases/asn1.json#asn1-decode-explicit-ctx",
+  "conformance/cases/asn1.json#asn1-decode-application-tag",
+]
 
 [[ability]]
 id = "asn1.nesting_depth_limits"
 upstream = "ASN1\\Element::setMaxNestingDepth (default 64) and bounded decoding"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_asn1_group",
+  "conformance/cases/asn1.json#asn1-nesting-depth-ok",
+  "conformance/cases/asn1.json#asn1-nesting-depth-exceeded",
+  "crates/laravel-rust-pki-core/tests/security.rs::asn1_rejects_oversized_input_element_count_and_base128",
+]
 
 # ---------------------------------------------------------------------------
 # 2. PEM encoding
@@ -108,14 +209,27 @@ core = true
 [[ability]]
 id = "pem.single"
 upstream = "CryptoEncoding\\PEM (fromString, fromFile, strict base64 padding, 64-col LF encoding, TYPE_* constants)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_pem_group",
+  "conformance/cases/pem.json#pem-parse-simple",
+  "conformance/cases/pem.json#pem-parse-with-preamble-and-crlf",
+  "conformance/cases/pem.json#pem-parse-err-mismatched-label",
+  "conformance/cases/pem.json#pem-parse-err-unpadded-base64",
+  "conformance/cases/pem.json#pem-parse-err-invalid-chars",
+]
 
 [[ability]]
 id = "pem.bundle"
 upstream = "CryptoEncoding\\PEMBundle (multi-block parsing, first, last, all, withPEMs, string)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_pem_group",
+  "conformance/cases/pem.json#pem-bundle-two-blocks",
+  "conformance/cases/pem.json#pem-bundle-err-empty",
+]
 
 # ---------------------------------------------------------------------------
 # 3. CryptoTypes & CryptoBridge
@@ -124,50 +238,122 @@ core = true
 [[ability]]
 id = "crypto.algorithm_identifiers"
 upstream = "CryptoTypes\\AlgorithmIdentifier\\* (all 37 OIDs: asymmetric, hash/HMAC, signature, cipher & GenericAlgorithmIdentifier)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_crypto_types_group",
+  "conformance/cases/crypto_types.json#algo-rsa-encryption",
+  "conformance/cases/crypto_types.json#algo-ec-p256",
+  "conformance/cases/crypto_types.json#algo-ed25519",
+  "conformance/cases/crypto_types.json#algo-ed448",
+  "conformance/cases/crypto_types.json#algo-x25519",
+  "conformance/cases/crypto_types.json#algo-x448",
+  "conformance/cases/crypto_types.json#algo-sha256-rsa",
+  "conformance/cases/crypto_types.json#algo-ecdsa-sha256",
+  "conformance/cases/crypto_types.json#algo-sha256-hash",
+  "conformance/cases/crypto_types.json#algo-hmac-sha256",
+  "conformance/cases/crypto_types.json#algo-aes128-cbc",
+  "conformance/cases/crypto_types.json#algo-des-ede3-cbc",
+  "conformance/cases/crypto_types.json#algo-rc2-cbc-128",
+  "conformance/cases/crypto_types.json#algo-unknown-generic",
+  "conformance/cases/crypto_types.json#algo-err-too-many-elements",
+]
 
 [[ability]]
 id = "crypto.keys_rsa"
 upstream = "CryptoTypes\\Asymmetric\\RSA\\{RSAPublicKey,RSAPrivateKey,RSASSAPSSPrivateKey}"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_crypto_types_group",
+  "conformance/cases/crypto_types.json#spki-rsa-2048",
+  "conformance/cases/crypto_types.json#pkcs8-rsa-2048",
+]
 
 [[ability]]
 id = "crypto.keys_ec"
 upstream = "CryptoTypes\\Asymmetric\\EC\\{ECPublicKey,ECPrivateKey,ECConversion}"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_crypto_types_group",
+  "conformance/cases/crypto_types.json#spki-ec-p256",
+  "conformance/cases/crypto_types.json#pkcs8-ec-p256",
+  "conformance/cases/crypto_types.json#spki-ec-p384",
+  "conformance/cases/crypto_types.json#spki-ec-p521",
+]
 
 [[ability]]
 id = "crypto.keys_rfc8410"
 upstream = "CryptoTypes\\Asymmetric\\RFC8410\\{Ed25519,Ed448,X25519,X448}{PrivateKey,PublicKey}"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_crypto_types_group",
+  "conformance/cases/crypto_types.json#spki-ed25519",
+  "conformance/cases/crypto_types.json#pkcs8-ed25519",
+  "conformance/cases/crypto_types.json#spki-ed448",
+  "conformance/cases/crypto_types.json#pkcs8-ed448",
+  "conformance/cases/crypto_types.json#spki-x25519",
+  "conformance/cases/crypto_types.json#spki-x448",
+]
 
 [[ability]]
 id = "crypto.key_envelopes"
 upstream = "CryptoTypes\\Asymmetric\\{PublicKeyInfo,PrivateKeyInfo,OneAsymmetricKey,OneAsymmetricKeyAttributes}"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_crypto_types_group",
+  "conformance/cases/crypto_types.json#envelope-spki-kid-root",
+]
 
 [[ability]]
 id = "crypto.signatures"
 upstream = "CryptoTypes\\Signature\\{Signature,RSASignature,ECSignature,Ed25519Signature,Ed448Signature,GenericSignature}"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_crypto_types_group",
+  "conformance/cases/crypto_types.json#sig-ecdsa-canonical",
+  "conformance/cases/crypto_types.json#sig-ecdsa-err-trailing-bytes",
+  "conformance/cases/crypto_types.json#sig-ed25519-valid-len",
+  "conformance/cases/crypto_types.json#sig-ed25519-err-short",
+  "conformance/cases/crypto_types.json#sig-ed448-valid-len",
+  "crates/laravel-rust-pki-core/tests/security.rs::ecdsa_signature_rejects_malleable_der",
+]
 
 [[ability]]
 id = "crypto.sign_verify"
 upstream = "CryptoBridge\\Crypto::{sign,verify} & OpenSSLCrypto::supportsSignatureAlgorithm"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_crypto_bridge_group",
+  "conformance/cases/crypto_bridge.json#sign-rsa-sha256",
+  "conformance/cases/crypto_bridge.json#sign-rsa-sha384",
+  "conformance/cases/crypto_bridge.json#sign-rsa-sha512",
+  "conformance/cases/crypto_bridge.json#sign-ed25519",
+  "conformance/cases/crypto_bridge.json#sign-ed448",
+  "conformance/cases/crypto_bridge.json#verify-ecdsa-p256-sha256",
+  "conformance/cases/crypto_bridge.json#verify-ecdsa-p256-tampered",
+  "conformance/cases/crypto_bridge.json#verify-ecdsa-p384-sha384",
+  "conformance/cases/crypto_bridge.json#verify-err-key-algo-mismatch",
+]
 
 [[ability]]
 id = "crypto.cipher"
 upstream = "CryptoBridge\\Crypto::{encrypt,decrypt} (AES-128/192/256-CBC, DES-CBC, DES-EDE3-CBC, RC2-CBC)"
-status = "planned"
+status = "covered"
 core = false
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_crypto_bridge_group",
+  "conformance/cases/crypto_bridge.json#cipher-aes128-cbc",
+  "conformance/cases/crypto_bridge.json#cipher-aes192-cbc",
+  "conformance/cases/crypto_bridge.json#cipher-aes256-cbc",
+  "conformance/cases/crypto_bridge.json#cipher-des-ede3-cbc",
+  "crates/laravel-rust-pki-core/tests/security.rs::symmetric_ciphers_des_and_rc2_roundtrip",
+]
 
 # ---------------------------------------------------------------------------
 # 4. X.501 Distinguished Names & StringPrep
@@ -176,26 +362,53 @@ core = false
 [[ability]]
 id = "x501.attributes"
 upstream = "X501\\ASN1\\{AttributeType,AttributeValue (13 concrete + Unknown),Attribute,SequenceOfAttributes,SetOfAttributes}"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_x501_group",
+  "conformance/cases/x501.json#dn-parse-standard",
+]
 
 [[ability]]
 id = "x501.dn_parser"
 upstream = "X501\\DN\\DNParser::{parseString,escapeString} (RFC 2253 escaping, multi-valued RDNs, oid., #hex, quotes)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_x501_group",
+  "conformance/cases/x501.json#dn-parse-multivalued-rdn",
+  "conformance/cases/x501.json#dn-parse-escaped-and-quoted",
+  "conformance/cases/x501.json#dn-parse-oid-and-hex",
+  "conformance/cases/x501.json#dn-parse-semicolon-sep",
+  "conformance/cases/x501.json#dn-parse-err-trailing-junk",
+  "conformance/cases/x501.json#dn-escape-specials",
+]
 
 [[ability]]
 id = "x501.name_and_rdn"
 upstream = "X501\\ASN1\\{AttributeTypeAndValue,RDN,Name} (fromString, toString, ASN.1, firstValueOf, equals)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_x501_group",
+  "conformance/cases/x501.json#name-equals-case-and-space",
+  "conformance/cases/x501.json#name-equals-multivalued-order",
+  "conformance/cases/x501.json#name-not-equals-different-oid",
+]
 
 [[ability]]
 id = "x501.stringprep_and_matching"
 upstream = "X501\\StringPrep\\StringPreparer (RFC 4518 + stream-safe combining guard) & MatchingRule\\{Binary,CaseExact,CaseIgnore}Match"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_x501_group",
+  "conformance/cases/x501.json#stringprep-utf8-case-fold-spaces",
+  "conformance/cases/x501.json#stringprep-utf8-case-exact",
+  "conformance/cases/x501.json#stringprep-all-spaces",
+  "conformance/cases/x501.json#stringprep-err-prohibited-private-use",
+  "conformance/cases/x501.json#stringprep-err-combining-marks-dos",
+]
 
 # ---------------------------------------------------------------------------
 # 5. X.509 GeneralNames, Certificates & Extensions
@@ -204,38 +417,100 @@ core = true
 [[ability]]
 id = "x509.general_names"
 upstream = "X509\\GeneralName\\{GeneralNames,GeneralName} (all 9 choices, control-char & DNS 255B guards, IPv4/IPv6 masks)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_x509_cert_ext_group",
+  "conformance/cases/x509_cert_ext.json#gn-other-name",
+  "conformance/cases/x509_cert_ext.json#gn-rfc822",
+  "conformance/cases/x509_cert_ext.json#gn-dns",
+  "conformance/cases/x509_cert_ext.json#gn-x400",
+  "conformance/cases/x509_cert_ext.json#gn-directory-name",
+  "conformance/cases/x509_cert_ext.json#gn-edi-party",
+  "conformance/cases/x509_cert_ext.json#gn-uri",
+  "conformance/cases/x509_cert_ext.json#gn-ipv4",
+  "conformance/cases/x509_cert_ext.json#gn-ipv4-masked",
+  "conformance/cases/x509_cert_ext.json#gn-ipv6",
+  "conformance/cases/x509_cert_ext.json#gn-registered-id",
+  "conformance/cases/x509_cert_ext.json#gn-err-dns-control-char",
+  "conformance/cases/x509_cert_ext.json#gn-err-ip-bad-len",
+]
 
 [[ability]]
 id = "x509.certificate"
 upstream = "X509\\Certificate\\{Certificate,TBSCertificate,Validity,Time,UniqueIdentifier} & Feature\\SignedDER"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_x509_cert_ext_group",
+  "conformance/cases/x509_cert_ext.json#cert-decode-root-rsa",
+  "conformance/cases/x509_cert_ext.json#cert-decode-leaf-rsa",
+  "conformance/cases/x509_cert_ext.json#cert-decode-ec-p256",
+  "conformance/cases/x509_cert_ext.json#cert-decode-ed25519",
+  "conformance/cases/x509_cert_ext.json#cert-decode-err-trailing-bytes",
+  "conformance/cases/x509_cert_ext.json#cert-sign-rsa-deterministic",
+  "conformance/cases/x509_cert_ext.json#cert-sign-ed25519-deterministic",
+  "crates/laravel-rust-pki-core/tests/security.rs::certificate_rejects_mismatched_outer_signature_algorithm_der",
+]
 
 [[ability]]
 id = "x509.certificate_collections"
 upstream = "X509\\Certificate\\{CertificateBundle,CertificateChain}"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_x509_cert_ext_group",
+  "conformance/cases/x509_cert_ext.json#cert-bundle-contains-and-ski",
+  "crates/laravel-rust-pki-core/tests/security.rs::bundle_prioritizes_computed_spki_over_spoofed_ski_extension",
+]
 
 [[ability]]
 id = "x509.extensions_core"
 upstream = "X509\\Certificate\\Extensions & {BasicConstraints,KeyUsage,ExtendedKeyUsage,SKI,AKI,SAN,IAN,UnknownExtension}"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_x509_cert_ext_group",
+  "conformance/cases/x509_cert_ext.json#ext-basic-constraints",
+  "conformance/cases/x509_cert_ext.json#ext-key-usage",
+  "conformance/cases/x509_cert_ext.json#ext-eku",
+  "conformance/cases/x509_cert_ext.json#ext-ski",
+  "conformance/cases/x509_cert_ext.json#ext-aki",
+  "conformance/cases/x509_cert_ext.json#ext-san",
+  "conformance/cases/x509_cert_ext.json#ext-ian",
+  "conformance/cases/x509_cert_ext.json#ext-unknown",
+]
 
 [[ability]]
 id = "x509.extensions_policies_and_constraints"
 upstream = "X509\\Certificate\\Extension\\{CertificatePolicies,PolicyMappings,PolicyConstraints,InhibitAnyPolicy,NameConstraints}"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_x509_cert_ext_group",
+  "conformance/cases/x509_cert_ext.json#ext-cert-policies",
+  "conformance/cases/x509_cert_ext.json#ext-policy-mappings",
+  "conformance/cases/x509_cert_ext.json#ext-policy-constraints",
+  "conformance/cases/x509_cert_ext.json#ext-inhibit-any-policy",
+  "conformance/cases/x509_cert_ext.json#ext-name-constraints",
+]
 
 [[ability]]
 id = "x509.extensions_distribution_access_and_ac"
 upstream = "X509\\Certificate\\Extension\\{CRLDistributionPoints,FreshestCRL,AIA,SIA,SubjectDirectoryAttributes,AAControls,NoRevocationAvailable,TargetInformation}"
-status = "planned"
+status = "covered"
 core = false
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_x509_cert_ext_group",
+  "conformance/cases/x509_cert_ext.json#ext-crl-dp",
+  "conformance/cases/x509_cert_ext.json#ext-freshest-crl",
+  "conformance/cases/x509_cert_ext.json#ext-aia",
+  "conformance/cases/x509_cert_ext.json#ext-sia",
+  "conformance/cases/x509_cert_ext.json#ext-subject-dir-attrs",
+  "conformance/cases/x509_cert_ext.json#ext-aa-controls",
+  "conformance/cases/x509_cert_ext.json#ext-no-rev-avail",
+  "conformance/cases/x509_cert_ext.json#ext-target-info",
+]
 
 # ---------------------------------------------------------------------------
 # 6. X.509 CSRs (PKCS#10) & Attribute Certificates (RFC 5755)
@@ -244,26 +519,48 @@ core = false
 [[ability]]
 id = "x509.csr"
 upstream = "X509\\CertificationRequest\\{CertificationRequest,CertificationRequestInfo,Attributes,ExtensionRequestValue}"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_x509_csr_ac_group",
+  "conformance/cases/x509_csr_ac.json#csr-decode-verify-rsa",
+  "conformance/cases/x509_csr_ac.json#csr-sign-ed25519",
+]
 
 [[ability]]
 id = "x509.tbs_from_csr"
 upstream = "X509\\Certificate\\TBSCertificate::fromCSR (9 forbidden extensions, explicit allowlist, unknown critical drop, auto SKI)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_x509_csr_ac_group",
+  "conformance/cases/x509_csr_ac.json#tbs-from-csr-allow-san",
+  "conformance/cases/x509_csr_ac.json#tbs-from-csr-err-forbidden-bc",
+  "conformance/cases/x509_csr_ac.json#tbs-from-csr-drop-unknown-critical",
+]
 
 [[ability]]
 id = "x509.attribute_certificate"
 upstream = "X509\\AttributeCertificate\\{AttributeCertificate,AttributeCertificateInfo,Holder,IssuerSerial,ObjectDigestInfo,AttCertIssuer,V2Form,AttCertValidityPeriod,Attributes}"
-status = "planned"
+status = "covered"
 core = false
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_x509_csr_ac_group",
+  "conformance/cases/x509_csr_ac.json#ac-decode-verify",
+]
 
 [[ability]]
 id = "x509.ac_validation"
 upstream = "X509\\AttributeCertificate\\Validation\\{ACValidationConfig,ACValidator}"
-status = "planned"
+status = "covered"
 core = false
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_x509_csr_ac_group",
+  "conformance/cases/x509_csr_ac.json#ac-validate-ok",
+  "conformance/cases/x509_csr_ac.json#ac-validate-err-target-mismatch",
+  "conformance/cases/x509_csr_ac.json#ac-validate-err-expired",
+  "conformance/cases/x509_csr_ac.json#ac-validate-err-issuer-is-ca",
+]
 
 # ---------------------------------------------------------------------------
 # 7. Certification Path Building & Validation (RFC 5280)
@@ -272,29 +569,65 @@ core = false
 [[ability]]
 id = "x509.path_building"
 upstream = "X509\\CertificationPath\\{CertificationPath,PathBuilding\\CertificationPathBuilder} (trust-anchor safety, bounded DFS)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_x509_path_group",
+  "conformance/cases/x509_path.json#path-build-3-cert-chain",
+  "conformance/cases/x509_path.json#path-build-err-no-anchor",
+  "conformance/cases/x509_path.json#path-validate-err-peer-chain-no-anchor",
+]
 
 [[ability]]
 id = "x509.path_validation_core"
 upstream = "X509\\CertificationPath\\PathValidation\\{PathValidator,PathValidationConfig,PathValidationResult} (RFC 5280 §6.1)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_x509_path_group",
+  "conformance/cases/x509_path.json#path-validate-rsa-3-cert-ok",
+  "conformance/cases/x509_path.json#path-validate-ec-p256-ok",
+  "conformance/cases/x509_path.json#path-validate-ed25519-ok",
+  "conformance/cases/x509_path.json#path-validate-err-expired",
+  "conformance/cases/x509_path.json#path-validate-err-not-yet-valid",
+  "conformance/cases/x509_path.json#path-validate-err-non-ca-intermediate",
+  "conformance/cases/x509_path.json#path-validate-err-unknown-critical-ext",
+  "conformance/cases/x509_path.json#path-validate-additional-critical-ext-ok",
+]
 
 [[ability]]
 id = "x509.signature_policy"
 upstream = "X509\\CertificationPath\\PathValidation\\SignaturePolicy (default/hardened algorithms, RSA min bits & e>=3, 68 EC curves)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_x509_path_group",
+  "conformance/cases/x509_path.json#sig-policy-default-allows-1024-sha1",
+  "conformance/cases/x509_path.json#sig-policy-hardened-rejects-1024-sha1",
+  "conformance/cases/x509_path.json#sig-policy-min-rsa-2048-rejects-1024",
+  "crates/laravel-rust-pki-core/tests/security.rs::signature_policy_refuses_weak_rsa_exponent_and_unknown_ec_curve",
+]
 
 [[ability]]
 id = "x509.name_constraints_validation"
 upstream = "X509\\CertificationPath\\PathValidation\\NameConstraintsMatcher (DNS wildcards, RFC822, strict RFC 3986 URI, DirectoryName, IP)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_x509_path_group",
+  "conformance/cases/x509_path.json#nc-permitted-dns-and-ipv4-ok",
+  "conformance/cases/x509_path.json#nc-err-wildcard-intersects-excluded",
+  "conformance/cases/x509_path.json#nc-err-outside-permitted",
+  "crates/laravel-rust-pki-core/tests/security.rs::name_constraints_strict_uri_and_subject_email_fallback",
+]
 
 [[ability]]
 id = "x509.policy_tree_validation"
 upstream = "X509\\CertificationPath\\Policy\\{PolicyTree,PolicyNode} (RFC 5280 policy processing, mapping, intersection, DoS caps)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_x509_path_group",
+  "conformance/cases/x509_path.json#policy-tree-mapped-ok",
+  "conformance/cases/x509_path.json#policy-tree-err-inhibit-mapping",
+]
