@@ -1134,4 +1134,37 @@ impl OneAsymmetricKey {
     pub fn to_pem(&self) -> Result<Pem> {
         Ok(Pem::new(pem_type::PRIVATE_KEY, self.to_der()?))
     }
+
+    /// Constructs a PKCS#8 v2 [`OneAsymmetricKey`] for Ed25519 from a 32-byte private seed,
+    /// deriving the matching public key automatically.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PkiError::Crypto`] if constructing the key representation fails.
+    pub fn from_ed25519_seed(seed: [u8; 32]) -> Result<Self> {
+        let signing = ed25519_dalek::SigningKey::from_bytes(&seed);
+        let pub_bytes = signing.verifying_key().to_bytes().to_vec();
+        let priv_der = Element::OctetString(seed.to_vec()).to_der();
+        let pub_bits = BitString::new(pub_bytes, 0)?;
+        Ok(Self::new(
+            AlgorithmIdentifier::Ed25519,
+            priv_der,
+            None,
+            Some(pub_bits),
+        ))
+    }
+
+    /// Generates a fresh ephemeral Ed25519 [`OneAsymmetricKey`] using the OS CSPRNG.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PkiError::Crypto`] if key construction fails.
+    pub fn generate_ed25519() -> Result<Self> {
+        use rand::RngExt;
+        let mut seed = [0u8; 32];
+        rand::rng().fill(&mut seed);
+        let key = Self::from_ed25519_seed(seed);
+        seed.zeroize();
+        key
+    }
 }

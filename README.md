@@ -56,12 +56,12 @@ See the [guide](https://github.com/bowerbird-si/laravel-rust-pki/blob/main/docs/
 <!-- kit:compatibility -->
 | Crate | Framework | Lowest supported | Latest tested | MSRV |
 | --- | --- | --- | --- | --- |
-| `laravel-rust-pki` | none | — | — | 1.99 |
+| `laravel-rust-pki` | `laravel-rust` 0.3 | 0.3.0 | 0.3.0 | 1.99 |
 | `laravel-rust-pki-core` | none | — | — | 1.99 |
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-17 tests · 204 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
+22 tests · 204 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

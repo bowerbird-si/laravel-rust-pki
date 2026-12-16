@@ -13,6 +13,7 @@ homepage = "https://oss.bowerbird.si/pki/"
 authors = ["Bowerbird SI"]
 
 [workspace.dependencies]
+laravel-rust = { version = "0.3", default-features = false }
 thiserror = "2"
 base64 = "0.22"
 hex = "0.4"
