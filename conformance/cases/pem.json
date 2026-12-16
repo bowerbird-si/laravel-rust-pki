@@ -1,0 +1,46 @@
+{
+    "cases": [
+        {
+            "id": "pem-parse-simple",
+            "ability": "pem.single",
+            "op": "pem_parse",
+            "pem": "-----BEGIN CERTIFICATE-----\nAQIDBA==\n-----END CERTIFICATE-----"
+        },
+        {
+            "id": "pem-parse-with-preamble-and-crlf",
+            "ability": "pem.single",
+            "op": "pem_parse",
+            "pem": "Subject: Example\r\n-----BEGIN PUBLIC KEY-----\r\nAQID\r\nBAUG\r\n-----END PUBLIC KEY-----\r\nTrailing text"
+        },
+        {
+            "id": "pem-parse-err-mismatched-label",
+            "ability": "pem.single",
+            "op": "pem_parse",
+            "pem": "-----BEGIN CERTIFICATE-----\nAQIDBA==\n-----END PUBLIC KEY-----"
+        },
+        {
+            "id": "pem-parse-err-unpadded-base64",
+            "ability": "pem.single",
+            "op": "pem_parse",
+            "pem": "-----BEGIN CERTIFICATE-----\nAQIDBA\n-----END CERTIFICATE-----"
+        },
+        {
+            "id": "pem-parse-err-invalid-chars",
+            "ability": "pem.single",
+            "op": "pem_parse",
+            "pem": "-----BEGIN CERTIFICATE-----\n@@@@\n-----END CERTIFICATE-----"
+        },
+        {
+            "id": "pem-bundle-two-blocks",
+            "ability": "pem.bundle",
+            "op": "pem_bundle_parse",
+            "pem": "-----BEGIN CERTIFICATE-----\nAQIDBA==\n-----END CERTIFICATE-----\n\n-----BEGIN CERTIFICATE-----\nBQYHCA==\n-----END CERTIFICATE-----"
+        },
+        {
+            "id": "pem-bundle-err-empty",
+            "ability": "pem.bundle",
+            "op": "pem_bundle_parse",
+            "pem": "no pem blocks here"
+        }
+    ]
+}

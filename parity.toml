@@ -5,37 +5,296 @@ schema = 1
 [upstream]
 package = "spomky-labs/pki-framework"
 version = "1.6.4"
-commit = "7768557b0dfce77f4be5fa45085fedf195b3b589"     # the full commit SHA of that release
+commit = "7768557b0dfce77f4be5fa45085fedf195b3b589"
 license = "MIT"
 url = "https://github.com/Spomky-Labs/pki-framework"
 
 [environment]
 # The normative PHP environment, pinned by digest. Fixtures generated elsewhere are not committed.
-image = "dunglas/frankenphp:1.13.1-php8.4-bookworm@sha256:433c1d21d37e256069cd65fbb475cc0d2f75240e49a20584712bbe155b033814"
-php = "8.4"
+image = "dunglas/frankenphp:1.13.1-php8.5-bookworm@sha256:0e36938ef0ec00d872c1cbadecf3fdcea15e445b9d86e0f2fc8ab07ed17686de"
+php = "8.5"
 
 [environment.packages]
+"brick/math" = "1.0.0"
 "spomky-labs/pki-framework" = "1.6.4"
 
 [regenerate]
-setup = "install-php-extensions @composer >/dev/null"
+setup = "install-php-extensions bcmath intl mbstring @composer >/dev/null"
 command = "conformance/generate.sh"
 outputs = ["conformance/fixtures"]
 
 [fixtures]
-count = 0
+count = 204
 source = "self"
 
 [parity]
 level = "partial"
 verified = 2026-12-16
 
-# One row per upstream ability, all `planned` at first. Mark at least one row core = true.
-# A covered ability names specific tests or cases, for example:
-# tests = ["tests/limit.rs::multibyte_ellipsis", "conformance/cases/str.json#limit-multibyte"]
-# See the php-parity skill.
+# ---------------------------------------------------------------------------
+# 1. ASN.1 DER encoding & decoding
+# ---------------------------------------------------------------------------
+
 [[ability]]
-id = "example"
-upstream = "Replace with the first ability of spomky-labs/pki-framework"
+id = "asn1.identifier_and_length"
+upstream = "ASN1\\Component\\Identifier & Length (short/long tags, 9-octet base-128 cap, minimal definite length)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "asn1.indefinite_length"
+upstream = "ASN1\\Element::withIndefiniteLength() / BER indefinite-length (0x80 + EOC) decoding"
+status = "planned"
+core = false
+
+[[ability]]
+id = "asn1.primitives"
+upstream = "ASN1\\Type\\Primitive\\{EOC,Boolean,Integer,Enumerated,NullType,OctetString} & Util\\BigInt"
+status = "planned"
+core = true
+
+[[ability]]
+id = "asn1.bit_string_and_flags"
+upstream = "ASN1\\Type\\Primitive\\BitString (unused bits, range, withoutTrailingZeroes) & Util\\Flags"
+status = "planned"
+core = true
+
+[[ability]]
+id = "asn1.oids"
+upstream = "ASN1\\Type\\Primitive\\{ObjectIdentifier,RelativeOID} (minimal base-128, 9-octet cap)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "asn1.real"
+upstream = "ASN1\\Type\\Primitive\\Real (zero, binary, decimal NR1/NR2/NR3, +INF/-INF, fromFloat, fromString, nr3Val)"
+status = "planned"
+core = false
+
+[[ability]]
+id = "asn1.strings"
+upstream = "ASN1\\Type\\Primitive\\{UTF8,Printable,IA5,Numeric,Visible,BMP,Universal,T61,Videotex,Graphic,General,Character,ObjectDescriptor} & ConstructedString"
+status = "planned"
+core = true
+
+[[ability]]
+id = "asn1.time"
+upstream = "ASN1\\Type\\Primitive\\{UTCTime,GeneralizedTime} (century pivot 50, rollover checks, fractional seconds)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "asn1.structures"
+upstream = "ASN1\\Type\\Constructed\\{Sequence,Set} (sortedSet, sortedSetOf), Structure helpers & DERData"
+status = "planned"
+core = true
+
+[[ability]]
+id = "asn1.tagged_types"
+upstream = "ASN1\\Type\\Tagged\\{ExplicitlyTaggedType,ImplicitlyTaggedType,ContextSpecificType,ApplicationType,PrivateType} & UnspecifiedType"
+status = "planned"
+core = true
+
+[[ability]]
+id = "asn1.nesting_depth_limits"
+upstream = "ASN1\\Element::setMaxNestingDepth (default 64) and bounded decoding"
+status = "planned"
+core = true
+
+# ---------------------------------------------------------------------------
+# 2. PEM encoding
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "pem.single"
+upstream = "CryptoEncoding\\PEM (fromString, fromFile, strict base64 padding, 64-col LF encoding, TYPE_* constants)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "pem.bundle"
+upstream = "CryptoEncoding\\PEMBundle (multi-block parsing, first, last, all, withPEMs, string)"
+status = "planned"
+core = true
+
+# ---------------------------------------------------------------------------
+# 3. CryptoTypes & CryptoBridge
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "crypto.algorithm_identifiers"
+upstream = "CryptoTypes\\AlgorithmIdentifier\\* (all 37 OIDs: asymmetric, hash/HMAC, signature, cipher & GenericAlgorithmIdentifier)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "crypto.keys_rsa"
+upstream = "CryptoTypes\\Asymmetric\\RSA\\{RSAPublicKey,RSAPrivateKey,RSASSAPSSPrivateKey}"
+status = "planned"
+core = true
+
+[[ability]]
+id = "crypto.keys_ec"
+upstream = "CryptoTypes\\Asymmetric\\EC\\{ECPublicKey,ECPrivateKey,ECConversion}"
+status = "planned"
+core = true
+
+[[ability]]
+id = "crypto.keys_rfc8410"
+upstream = "CryptoTypes\\Asymmetric\\RFC8410\\{Ed25519,Ed448,X25519,X448}{PrivateKey,PublicKey}"
+status = "planned"
+core = true
+
+[[ability]]
+id = "crypto.key_envelopes"
+upstream = "CryptoTypes\\Asymmetric\\{PublicKeyInfo,PrivateKeyInfo,OneAsymmetricKey,OneAsymmetricKeyAttributes}"
+status = "planned"
+core = true
+
+[[ability]]
+id = "crypto.signatures"
+upstream = "CryptoTypes\\Signature\\{Signature,RSASignature,ECSignature,Ed25519Signature,Ed448Signature,GenericSignature}"
+status = "planned"
+core = true
+
+[[ability]]
+id = "crypto.sign_verify"
+upstream = "CryptoBridge\\Crypto::{sign,verify} & OpenSSLCrypto::supportsSignatureAlgorithm"
+status = "planned"
+core = true
+
+[[ability]]
+id = "crypto.cipher"
+upstream = "CryptoBridge\\Crypto::{encrypt,decrypt} (AES-128/192/256-CBC, DES-CBC, DES-EDE3-CBC, RC2-CBC)"
+status = "planned"
+core = false
+
+# ---------------------------------------------------------------------------
+# 4. X.501 Distinguished Names & StringPrep
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "x501.attributes"
+upstream = "X501\\ASN1\\{AttributeType,AttributeValue (13 concrete + Unknown),Attribute,SequenceOfAttributes,SetOfAttributes}"
+status = "planned"
+core = true
+
+[[ability]]
+id = "x501.dn_parser"
+upstream = "X501\\DN\\DNParser::{parseString,escapeString} (RFC 2253 escaping, multi-valued RDNs, oid., #hex, quotes)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "x501.name_and_rdn"
+upstream = "X501\\ASN1\\{AttributeTypeAndValue,RDN,Name} (fromString, toString, ASN.1, firstValueOf, equals)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "x501.stringprep_and_matching"
+upstream = "X501\\StringPrep\\StringPreparer (RFC 4518 + stream-safe combining guard) & MatchingRule\\{Binary,CaseExact,CaseIgnore}Match"
+status = "planned"
+core = true
+
+# ---------------------------------------------------------------------------
+# 5. X.509 GeneralNames, Certificates & Extensions
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "x509.general_names"
+upstream = "X509\\GeneralName\\{GeneralNames,GeneralName} (all 9 choices, control-char & DNS 255B guards, IPv4/IPv6 masks)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "x509.certificate"
+upstream = "X509\\Certificate\\{Certificate,TBSCertificate,Validity,Time,UniqueIdentifier} & Feature\\SignedDER"
+status = "planned"
+core = true
+
+[[ability]]
+id = "x509.certificate_collections"
+upstream = "X509\\Certificate\\{CertificateBundle,CertificateChain}"
+status = "planned"
+core = true
+
+[[ability]]
+id = "x509.extensions_core"
+upstream = "X509\\Certificate\\Extensions & {BasicConstraints,KeyUsage,ExtendedKeyUsage,SKI,AKI,SAN,IAN,UnknownExtension}"
+status = "planned"
+core = true
+
+[[ability]]
+id = "x509.extensions_policies_and_constraints"
+upstream = "X509\\Certificate\\Extension\\{CertificatePolicies,PolicyMappings,PolicyConstraints,InhibitAnyPolicy,NameConstraints}"
+status = "planned"
+core = true
+
+[[ability]]
+id = "x509.extensions_distribution_access_and_ac"
+upstream = "X509\\Certificate\\Extension\\{CRLDistributionPoints,FreshestCRL,AIA,SIA,SubjectDirectoryAttributes,AAControls,NoRevocationAvailable,TargetInformation}"
+status = "planned"
+core = false
+
+# ---------------------------------------------------------------------------
+# 6. X.509 CSRs (PKCS#10) & Attribute Certificates (RFC 5755)
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "x509.csr"
+upstream = "X509\\CertificationRequest\\{CertificationRequest,CertificationRequestInfo,Attributes,ExtensionRequestValue}"
+status = "planned"
+core = true
+
+[[ability]]
+id = "x509.tbs_from_csr"
+upstream = "X509\\Certificate\\TBSCertificate::fromCSR (9 forbidden extensions, explicit allowlist, unknown critical drop, auto SKI)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "x509.attribute_certificate"
+upstream = "X509\\AttributeCertificate\\{AttributeCertificate,AttributeCertificateInfo,Holder,IssuerSerial,ObjectDigestInfo,AttCertIssuer,V2Form,AttCertValidityPeriod,Attributes}"
+status = "planned"
+core = false
+
+[[ability]]
+id = "x509.ac_validation"
+upstream = "X509\\AttributeCertificate\\Validation\\{ACValidationConfig,ACValidator}"
+status = "planned"
+core = false
+
+# ---------------------------------------------------------------------------
+# 7. Certification Path Building & Validation (RFC 5280)
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "x509.path_building"
+upstream = "X509\\CertificationPath\\{CertificationPath,PathBuilding\\CertificationPathBuilder} (trust-anchor safety, bounded DFS)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "x509.path_validation_core"
+upstream = "X509\\CertificationPath\\PathValidation\\{PathValidator,PathValidationConfig,PathValidationResult} (RFC 5280 §6.1)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "x509.signature_policy"
+upstream = "X509\\CertificationPath\\PathValidation\\SignaturePolicy (default/hardened algorithms, RSA min bits & e>=3, 68 EC curves)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "x509.name_constraints_validation"
+upstream = "X509\\CertificationPath\\PathValidation\\NameConstraintsMatcher (DNS wildcards, RFC822, strict RFC 3986 URI, DirectoryName, IP)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "x509.policy_tree_validation"
+upstream = "X509\\CertificationPath\\Policy\\{PolicyTree,PolicyNode} (RFC 5280 policy processing, mapping, intersection, DoS caps)"
 status = "planned"
 core = true

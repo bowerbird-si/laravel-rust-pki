@@ -1,0 +1,107 @@
+{
+    "cases": [
+        {
+            "id": "dn-parse-standard",
+            "ability": "x501.attributes",
+            "op": "dn_parse",
+            "dn": "CN=leaf.example.test, OU=Engineering, O=Example Org, L=Brussels, ST=Brussels, C=BE"
+        },
+        {
+            "id": "dn-parse-multivalued-rdn",
+            "ability": "x501.dn_parser",
+            "op": "dn_parse",
+            "dn": "CN=Example+SN=Test, O=Example Org, C=US"
+        },
+        {
+            "id": "dn-parse-escaped-and-quoted",
+            "ability": "x501.dn_parser",
+            "op": "dn_parse",
+            "dn": "CN=Example\\, Org \\+ Labs, O=\"Quoted, Value\", C=BE"
+        },
+        {
+            "id": "dn-parse-oid-and-hex",
+            "ability": "x501.dn_parser",
+            "op": "dn_parse",
+            "dn": "oid.2.5.4.3=#0c0c6578616d706c652e74657374, 1.2.840.113549.1.9.1=alice@example.test"
+        },
+        {
+            "id": "dn-parse-semicolon-sep",
+            "ability": "x501.dn_parser",
+            "op": "dn_parse",
+            "dn": "CN=alpha.example.test; O=Example Org"
+        },
+        {
+            "id": "dn-parse-err-trailing-junk",
+            "ability": "x501.dn_parser",
+            "op": "dn_parse",
+            "dn": "CN=ok, invalid"
+        },
+        {
+            "id": "dn-escape-specials",
+            "ability": "x501.dn_parser",
+            "op": "dn_escape",
+            "raw": " #leading, + \"quoted\" <tag>; trailing "
+        },
+        {
+            "id": "name-equals-case-and-space",
+            "ability": "x501.name_and_rdn",
+            "op": "name_equals",
+            "dn_a": "CN=  Example   Org , O=Test, C=be",
+            "dn_b": "CN=example org, O=TEST, C=BE"
+        },
+        {
+            "id": "name-equals-multivalued-order",
+            "ability": "x501.name_and_rdn",
+            "op": "name_equals",
+            "dn_a": "CN=Alpha+OU=Ops, O=Example Org",
+            "dn_b": "OU=ops+CN=alpha, O=Example Org"
+        },
+        {
+            "id": "name-not-equals-different-oid",
+            "ability": "x501.name_and_rdn",
+            "op": "name_equals",
+            "dn_a": "CN=Example, O=Org",
+            "dn_b": "OU=Example, O=Org"
+        },
+        {
+            "id": "stringprep-utf8-case-fold-spaces",
+            "ability": "x501.stringprep_and_matching",
+            "op": "stringprep",
+            "string_type": 12,
+            "case_fold": true,
+            "input_hex": "202048c3a96c6c6f09c2ad574f524c442020"
+        },
+        {
+            "id": "stringprep-utf8-case-exact",
+            "ability": "x501.stringprep_and_matching",
+            "op": "stringprep",
+            "string_type": 12,
+            "case_fold": false,
+            "input_hex": "202048656c6c6f202020576f726c642020"
+        },
+        {
+            "id": "stringprep-all-spaces",
+            "ability": "x501.stringprep_and_matching",
+            "op": "stringprep",
+            "string_type": 12,
+            "case_fold": true,
+            "input_hex": "202020"
+        },
+        {
+            "id": "stringprep-err-prohibited-private-use",
+            "ability": "x501.stringprep_and_matching",
+            "op": "stringprep",
+            "string_type": 12,
+            "case_fold": true,
+            "input_hex": "6f6bee8080626164"
+        },
+        {
+            "id": "stringprep-err-combining-marks-dos",
+            "ability": "x501.stringprep_and_matching",
+            "op": "stringprep",
+            "string_type": 12,
+            "case_fold": true,
+            "input_hex": "61cc81cc81cc81cc81cc81cc81cc81cc81cc81cc81cc81cc81cc81cc81cc81cc81cc81cc81cc81cc81cc81cc81cc81cc81cc81cc81cc81cc81cc81cc81cc81"
+        }
+    ]
+}
