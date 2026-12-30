@@ -791,9 +791,14 @@ impl PublicKeyInfo {
     /// Returns [`PkiError::Crypto`] or [`PkiError::Asn1Decode`] if unsupported or malformed.
     pub fn public_key(&self) -> Result<PublicKey> {
         match &self.algorithm {
-            AlgorithmIdentifier::RsaEncryption => Ok(PublicKey::Rsa(RsaPublicKey::from_der(
-                self.public_key_data.bytes(),
-            )?)),
+            algo if matches!(algo.oid(), oid::RSA_ENCRYPTION | oid::RSASSA_PSS_ENCRYPTION) => {
+                if self.public_key_data.unused_bits() != 0 {
+                    return Err(PkiError::Crypto("RSA key has unused bits".into()));
+                }
+                Ok(PublicKey::Rsa(RsaPublicKey::from_der(
+                    self.public_key_data.bytes(),
+                )?))
+            }
             AlgorithmIdentifier::EcPublicKey { named_curve } => Ok(PublicKey::Ec(EcPublicKey::new(
                 self.public_key_data.bytes().to_vec(),
                 Some(named_curve.clone()),
@@ -1105,7 +1110,7 @@ impl OneAsymmetricKey {
             PrivateKey::Rsa(rsa) => {
                 let pub_k = rsa.public_key()?;
                 Ok(PublicKeyInfo::new(
-                    AlgorithmIdentifier::RsaEncryption,
+                    self.algorithm.clone(),
                     BitString::from_bytes(pub_k.to_der()),
                 ))
             }

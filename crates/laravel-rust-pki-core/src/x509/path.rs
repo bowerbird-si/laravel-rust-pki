@@ -38,7 +38,7 @@ pub const DEFAULT_MINIMUM_EC_KEY_SIZE: usize = 160;
 /// Hardened minimum EC group order bits (`PathValidationConfig::HARDENED_MINIMUM_EC_KEY_SIZE`).
 pub const HARDENED_MINIMUM_EC_KEY_SIZE: usize = 224;
 
-/// Default allowed signature algorithm OIDs (12 OIDs: RSA-SHA1..512, ECDSA-SHA1..512, Ed25519, Ed448).
+/// Default allowed signature algorithm OIDs (16 OIDs including RSA-PSS and ML-DSA).
 pub const DEFAULT_ALLOWED_SIGNATURE_ALGORITHMS: &[&str] = &[
     alg_oid::SHA1_WITH_RSA,
     alg_oid::SHA224_WITH_RSA,
@@ -52,9 +52,13 @@ pub const DEFAULT_ALLOWED_SIGNATURE_ALGORITHMS: &[&str] = &[
     alg_oid::ECDSA_WITH_SHA512,
     alg_oid::ED25519,
     alg_oid::ED448,
+    alg_oid::RSASSA_PSS_ENCRYPTION,
+    crate::crypto::mldsa::ML_DSA_44,
+    crate::crypto::mldsa::ML_DSA_65,
+    crate::crypto::mldsa::ML_DSA_87,
 ];
 
-/// Hardened allowed signature algorithm OIDs (10 OIDs: drops SHA-1).
+/// Hardened allowed signature algorithm OIDs (14 OIDs: drops SHA-1).
 pub const HARDENED_ALLOWED_SIGNATURE_ALGORITHMS: &[&str] = &[
     alg_oid::SHA224_WITH_RSA,
     alg_oid::SHA256_WITH_RSA,
@@ -66,6 +70,10 @@ pub const HARDENED_ALLOWED_SIGNATURE_ALGORITHMS: &[&str] = &[
     alg_oid::ECDSA_WITH_SHA512,
     alg_oid::ED25519,
     alg_oid::ED448,
+    alg_oid::RSASSA_PSS_ENCRYPTION,
+    crate::crypto::mldsa::ML_DSA_44,
+    crate::crypto::mldsa::ML_DSA_65,
+    crate::crypto::mldsa::ML_DSA_87,
 ];
 
 /// Critical extensions processed by [`PathValidator`] (RFC 5280 §6.1.4(o) / §6.1.5(f)).
@@ -491,6 +499,19 @@ pub fn check_signature_policy(
             sig_algo.oid()
         ));
     }
+    if sig_algo.oid() == alg_oid::RSASSA_PSS_ENCRYPTION {
+        let Some(params) = sig_algo
+            .parameters_asn1()
+            .ok()
+            .flatten()
+            .and_then(|v| crate::crypto::pss::PssParameters::from_asn1(&v).ok())
+        else {
+            return Some("invalid RSASSA-PSS signature parameters".into());
+        };
+        if params.hash == alg_oid::SHA1 && !allowed_algorithms.iter().any(|o| o == alg_oid::SHA1_WITH_RSA) {
+            return Some("RSASSA-PSS with SHA-1 is not allowed by policy".into());
+        }
+    }
     key_refusal(pubkey_info, minimum_rsa, minimum_ec)
 }
 
@@ -499,7 +520,11 @@ pub fn check_signature_policy(
 #[must_use]
 pub fn key_refusal(pubkey_info: &PublicKeyInfo, minimum_rsa: usize, minimum_ec: usize) -> Option<String> {
     match pubkey_info.algorithm_identifier() {
-        AlgorithmIdentifier::RsaEncryption => {
+        algo if matches!(
+            algo.oid(),
+            alg_oid::RSA_ENCRYPTION | alg_oid::RSASSA_PSS_ENCRYPTION
+        ) =>
+        {
             let Ok(PublicKey::Rsa(rsa)) = pubkey_info.public_key() else {
                 return Some("failed to decode RSA public key".into());
             };
@@ -613,7 +638,7 @@ impl PathValidator {
         let mut inhibit_any_policy: usize = if config.any_policy_inhibit { 0 } else { n + 1 };
         let mut policy_mapping: usize = if config.policy_mapping_inhibit { 0 } else { n + 1 };
         let mut working_public_key = trust_anchor.tbs_certificate().subject_public_key_info().clone();
-        let mut working_public_key_algo = trust_anchor.signature_algorithm().clone();
+        let mut working_public_key_algo = working_public_key.algorithm_identifier().clone();
         let mut working_issuer_name = trust_anchor.tbs_certificate().subject().clone();
         let mut max_path_length: usize = config.max_length;
 

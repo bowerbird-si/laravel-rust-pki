@@ -1501,6 +1501,11 @@ fn conformance_modern() {
                 }
             }
             "pss_verify" => {
+                let cfg = PathValidationConfig::hardened()
+                    .with_date_time(cert.tbs_certificate().validity().not_before());
+                CertificationPath::new(vec![cert.clone()])
+                    .validate_default(&cfg)
+                    .unwrap();
                 assert_eq!(out["ok"], true);
                 assert_eq!(
                     json!(cert.verify_default(cert.tbs_certificate().subject_public_key_info())),
