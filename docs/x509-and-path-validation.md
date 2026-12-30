@@ -29,7 +29,7 @@ Duplicate extension OIDs in a single `Extensions` sequence are rejected during d
 When building a certificate from a CSR with `TbsCertificate::from_csr(&csr, allowed_extension_oids)`:
 
 1. Nine CA-only or sensitive extension OIDs (`BasicConstraints`, `NameConstraints`, `PolicyMappings`, `PolicyConstraints`, `InhibitAnyPolicy`, `AuthorityKeyIdentifier`, `SubjectKeyIdentifier`, `CrlDistributionPoints`, `AuthorityInfoAccess`) are always stripped.
-2. When `allowed_extension_oids` is `Some(&[...])`, only extensions whose OID appears in the allowlist are copied.
+2. Only extensions named in the allowlist are copied. Both `None` and `Some(&[])` copy no requested extensions.
 3. Unrecognized critical extensions from the CSR are always dropped.
 
 ## RFC 5280 certification-path validation

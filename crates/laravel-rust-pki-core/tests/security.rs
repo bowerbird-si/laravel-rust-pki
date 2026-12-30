@@ -402,3 +402,35 @@ fn signature_bitstring_nonzero_unused_bits_and_explicit_tag_checks() {
     let sig = Signature::from_signature_data(&[1, 2, 3], &generic_algo).unwrap();
     assert_eq!(sig.bytes(), vec![1, 2, 3]);
 }
+
+#[test]
+fn decode_limits_apply_independently() {
+    // SEQUENCE { SEQUENCE { NULL } }
+    let der = [0x30, 4, 0x30, 2, 5, 0];
+    let exact = DecodeLimits::default()
+        .with_max_nesting_depth(3)
+        .with_max_elements(3)
+        .with_max_der_len(der.len());
+    for limits in [
+        exact.with_max_nesting_depth(2),
+        exact.with_max_elements(2),
+        exact.with_max_der_len(5),
+    ] {
+        assert!(matches!(
+            Element::from_der_exact_with_limits(&der, limits),
+            Err(laravel_rust_pki_core::PkiError::Asn1Limit(_))
+        ));
+    }
+    let maximum = DecodeLimits::default()
+        .with_max_nesting_depth(usize::MAX)
+        .with_max_elements(usize::MAX)
+        .with_max_der_len(usize::MAX);
+    for limits in [exact, maximum] {
+        assert_eq!(
+            Element::from_der_exact_with_limits(&der, limits)
+                .unwrap()
+                .to_der(),
+            der
+        );
+    }
+}

@@ -9,7 +9,7 @@ Reference for `PkiConfig` (`PKI_*` environment variables) and all `PkiError` var
 | Variable | Type | Default | Description |
 | --- | --- | --- | --- |
 | `PKI_MAX_NESTING_DEPTH` | `usize` | `64` | Maximum ASN.1 DER nesting depth (must be `>= 1`) |
-| `PKI_MAX_ELEMENTS` | `usize` | `100000` | Maximum total ASN.1 elements decoded per parse call (must be `>= 1`) |
+| `PKI_MAX_ELEMENTS` | `usize` | `65536` | Maximum total ASN.1 elements decoded per parse call (must be `>= 1`) |
 | `PKI_MAX_DER_LEN` | `usize` | `16777216` | Maximum DER input byte length (16 MiB, must be `>= 1`) |
 | `PKI_MAX_PATH_LENGTH` | `usize` | `3` | Maximum intermediate path length for RFC 5280 validation |
 | `PKI_HARDENED_POLICY` | `bool` | `true` | Drop SHA-1 and require RSA >= 2048 bits and EC >= 224 bits by default |

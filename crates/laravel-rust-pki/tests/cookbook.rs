@@ -6,8 +6,9 @@ use laravel_rust_pki::crypto::{AlgorithmIdentifier, OneAsymmetricKey};
 use laravel_rust_pki::pem::{Pem, PemBundle, pem_type};
 use laravel_rust_pki::x501::Name;
 use laravel_rust_pki::x509::{
-    CertificateChain, CertificationPath, CertificationRequestInfo, Extension, ExtensionValue, Extensions,
-    GeneralName, GeneralNames, KeyUsageFlags, PathValidationConfig, TbsCertificate, Validity, ext_oid,
+    CertificateBundle, CertificateChain, CertificationPath, CertificationPathBuilder,
+    CertificationRequestInfo, Extension, ExtensionValue, Extensions, GeneralName, GeneralNames,
+    KeyUsageFlags, PathValidationConfig, TbsCertificate, Validity, ext_oid,
 };
 
 #[test]
@@ -78,6 +79,12 @@ fn cookbook_csr_issue_and_peer_chain_validation() {
     .unwrap_or_else(|e| panic!("{e}"));
     assert!(csr.verify_default());
 
+    for allowed in [None, Some(&[][..])] {
+        let tbs = TbsCertificate::from_csr(&csr, allowed).unwrap_or_else(|e| panic!("{e}"));
+        assert!(!tbs.extensions().has(ext_oid::SUBJECT_ALT_NAME));
+        assert!(tbs.extensions().has(ext_oid::SUBJECT_KEY_IDENTIFIER));
+    }
+
     let tbs = TbsCertificate::from_csr(&csr, Some(&[ext_oid::SUBJECT_ALT_NAME]))
         .unwrap_or_else(|e| panic!("{e}"))
         .with_serial_number(Asn1Integer::from_i64(42))
@@ -91,6 +98,14 @@ fn cookbook_csr_issue_and_peer_chain_validation() {
         .sign_default(&AlgorithmIdentifier::Ed25519, &ca_key)
         .unwrap_or_else(|e| panic!("{e}"));
     assert!(issued.verify_default(ca_cert.tbs_certificate().subject_public_key_info()));
+
+    let builder = CertificationPathBuilder::new(CertificateBundle::new(vec![issued.clone()]));
+    let candidates = CertificateBundle::new(vec![ca_cert.clone()]);
+    assert!(
+        builder
+            .shortest_path_to_target(&ca_cert, Some(&candidates))
+            .is_err()
+    );
 
     let peer_chain_pem = CertificateChain::new(vec![issued, ca_cert.clone()])
         .to_pem_string()

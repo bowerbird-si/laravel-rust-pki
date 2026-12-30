@@ -1,6 +1,6 @@
 tagline = "Rust port of spomky-labs/pki-framework: ASN.1 DER, PEM, X.509 certificates, CSRs, and RFC 5280 path validation."
 lead = "Encodes and decodes strict ASN.1 DER and PEM bundles, parses and signs cryptographic keys, X.501 names, X.509 v3 certificates, 20 standard extensions, PKCS#10 CSRs, and RFC 5755 attribute certificates, and runs RFC 5280 certification-path validation. Enforces bounded decode depth, element counts, strict DER rules, and explicit trust anchors. Verified against 204 PHP-generated fixtures."
-install = "cargo add --git https://github.com/bowerbird-si/laravel-rust-pki laravel-rust-pki"
+install = "cargo add laravel-rust-pki"
 
 [[feature]]
 title = "Strict ASN.1 DER and linear-time PEM"
@@ -23,7 +23,7 @@ title = "RFC 5755 attribute certificates"
 text = "Builds, signs, parses, and validates v2 attribute certificates including holder/issuer path verification, Attribute Authority profile rules, TargetInformation, and critical extension checks."
 
 [[feature]]
-title = "Framework-free core plus Laravel 0.3 adapter"
+title = "Framework-free core plus Laravel 0.7 adapter"
 text = "Use laravel-rust-pki-core standalone or register PkiServiceProvider for typed PKI_* environment configuration, trust-anchor loading, and container-bound PkiService."
 
 [[example]]

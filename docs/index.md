@@ -2,7 +2,7 @@
 
 Rust port of `spomky-labs/pki-framework` 1.6.4: ASN.1 DER, PEM, keys, X.501 names, X.509 certificates, CSRs, attribute certificates, and RFC 5280 path validation.
 
-`laravel-rust-pki` ships a framework-free core crate (`laravel-rust-pki-core`) and a Laravel for Rust `0.3` adapter (`laravel-rust-pki`) with typed `PKI_*` configuration and a container-bound `PkiService`.
+`laravel-rust-pki` ships a framework-free core crate (`laravel-rust-pki-core`) and a Laravel for Rust `0.7` adapter (`laravel-rust-pki`) with typed `PKI_*` configuration and a container-bound `PkiService`.
 
 | If you want to... | Read |
 | --- | --- |

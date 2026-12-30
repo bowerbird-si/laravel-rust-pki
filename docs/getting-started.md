@@ -5,20 +5,20 @@ Install `laravel-rust-pki`, issue and validate a synthetic X.509 certificate cha
 ## Prerequisites
 
 - Rust 1.99 or newer (edition 2024)
-- Laravel for Rust `0.3` (optional: depend on `laravel-rust-pki-core` directly for framework-free projects)
+- Laravel for Rust `0.7` (optional: depend on `laravel-rust-pki-core` directly for framework-free projects)
 
 ## Install
 
-Add the adapter crate from Git while the package is in pre-release:
+Add the adapter crate from crates.io.
 
 ```shellscript
-cargo add --git https://github.com/bowerbird-si/laravel-rust-pki laravel-rust-pki
+cargo add laravel-rust-pki
 ```
 
 For framework-free usage without Laravel, add the core crate instead:
 
 ```shellscript
-cargo add --git https://github.com/bowerbird-si/laravel-rust-pki laravel-rust-pki-core
+cargo add laravel-rust-pki-core
 ```
 
 ## Issue and validate a synthetic certificate chain

@@ -39,7 +39,7 @@ pub struct PkiConfig {
     /// Maximum ASN.1 nesting depth (`PKI_MAX_NESTING_DEPTH`, default `64`).
     #[env(with = read_max_nesting_depth, default = DEFAULT_MAX_NESTING_DEPTH)]
     pub max_nesting_depth: usize,
-    /// Maximum ASN.1 elements decoded in one parse call (`PKI_MAX_ELEMENTS`, default `100000`).
+    /// Maximum ASN.1 elements decoded in one parse call (`PKI_MAX_ELEMENTS`, default `65536`).
     #[env(with = read_max_elements, default = DEFAULT_MAX_ELEMENTS)]
     pub max_elements: usize,
     /// Maximum DER input size in bytes (`PKI_MAX_DER_LEN`, default `16777216` / 16 MiB).

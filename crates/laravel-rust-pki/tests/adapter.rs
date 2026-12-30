@@ -62,7 +62,7 @@ fn config_defaults_and_validation() {
     let cfg = PkiConfig::default();
     assert!(cfg.validate().is_ok());
     assert_eq!(cfg.max_nesting_depth, 64);
-    assert_eq!(cfg.max_elements, 100_000);
+    assert_eq!(cfg.max_elements, 65_536);
     assert_eq!(cfg.max_der_len, 16 * 1024 * 1024);
     assert_eq!(cfg.max_path_length, 3);
     assert!(cfg.hardened_policy);

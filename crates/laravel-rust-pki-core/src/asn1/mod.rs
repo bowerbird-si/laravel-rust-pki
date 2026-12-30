@@ -6,7 +6,7 @@
 //!
 //! All decoders enforce strict DER rules and resource limits ([`DecodeLimits`]):
 //! - Indefinite-length encodings (`0x80`) are always rejected.
-//! - Input byte length, nesting depth (default 64), total element count (default 100,000),
+//! - Input byte length, nesting depth (default 64), total element count (default 65,536),
 //!   and base-128 tag/OID sub-identifier length (max 9 octets) are strictly bounded.
 //! - Non-minimal lengths, non-minimal tags, non-minimal two's-complement integers,
 //!   non-canonical booleans (`0x01..=0xFE`), non-zero trailing unused bits in `BIT STRING`,
@@ -24,7 +24,7 @@ use crate::time::UtcDateTime;
 pub const DEFAULT_MAX_NESTING_DEPTH: usize = 64;
 
 /// Default maximum total ASN.1 elements decoded in a single parse call.
-pub const DEFAULT_MAX_ELEMENTS: usize = 100_000;
+pub const DEFAULT_MAX_ELEMENTS: usize = 65_536;
 
 /// Default maximum input byte length accepted by DER decoders (16 MiB).
 pub const DEFAULT_MAX_DER_LEN: usize = 16 * 1024 * 1024;

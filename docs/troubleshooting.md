@@ -9,7 +9,7 @@ Common ASN.1, PEM, key, and X.509 validation errors, their causes, and how to fi
 
 ## `ASN.1 limit exceeded: ...`
 
-- **Cause:** The input exceeded `DecodeLimits::max_der_len` (default 16 MiB), `max_nesting_depth` (default 64), `max_elements` (default 100,000), or the 9-octet base-128 tag/OID limit.
+- **Cause:** The input exceeded `DecodeLimits::max_der_len` (default 16 MiB), `max_nesting_depth` (default 64), `max_elements` (default 65,536), or the 9-octet base-128 tag/OID limit.
 - **Fix:** For trusted large structures (such as large CA bundles), raise the specific limit via `DecodeLimits` or `PKI_MAX_*` environment variables. Keep tight bounds for untrusted inputs.
 
 ## `path validation error: peer-supplied certificate chain requires an explicit trust anchor`

@@ -530,7 +530,8 @@ tests = [
 [[ability]]
 id = "x509.tbs_from_csr"
 upstream = "X509\\Certificate\\TBSCertificate::fromCSR (9 forbidden extensions, explicit allowlist, unknown critical drop, auto SKI)"
-status = "covered"
+status = "diverged"
+reason = "The issuer must explicitly select which requested extensions to copy. PHP accepts eligible extensions when the list is null."
 core = true
 tests = [
   "crates/laravel-rust-pki-core/tests/conformance.rs::conformance_x509_csr_ac_group",

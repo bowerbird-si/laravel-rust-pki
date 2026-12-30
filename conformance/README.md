@@ -1,5 +1,7 @@
 # Conformance
 
+All keys in the cases and fixtures are synthetic test keys. Never use them outside tests.
+
 PHP is the oracle. The pinned PHP project in `php/` runs every case in `cases/` through
 spomky-labs/pki-framework and writes the results to `fixtures/`. The Rust tests compare the package's
 output with those fixtures.

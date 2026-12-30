@@ -237,6 +237,7 @@ impl TbsCertificate {
     ///
     /// **Does NOT verify the CSR signature.** Call [`CertificationRequest::verify`] first.
     ///
+    /// - Only explicitly listed extensions are copied. `None` and an empty list copy none.
     /// - Passing any OID from [`FORBIDDEN_CSR_EXTENSIONS`] in `allowed_extension_oids` returns an
     ///   error.
     /// - Any unknown critical extension in the CSR is never copied, even if allowlisted.
@@ -257,14 +258,15 @@ impl TbsCertificate {
         }
         let info = csr.certification_request_info();
         let mut copied = Vec::new();
-        if let Some(req_exts) = info.extension_request() {
+        if let Some(allowed) = allowed_extension_oids
+            && !allowed.is_empty()
+            && let Some(req_exts) = info.extension_request()
+        {
             for ext in req_exts.all() {
                 if FORBIDDEN_CSR_EXTENSIONS.contains(&ext.oid()) {
                     continue;
                 }
-                if let Some(allowed) = allowed_extension_oids
-                    && !allowed.contains(&ext.oid())
-                {
+                if !allowed.contains(&ext.oid()) {
                     continue;
                 }
                 if ext.is_critical() && ext.is_unknown() {

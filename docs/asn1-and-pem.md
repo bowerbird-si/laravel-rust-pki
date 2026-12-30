@@ -32,7 +32,7 @@ Use `Element::from_der_exact` (or `from_der_exact_with_limits`) when decoding un
 | Field | Default | Purpose |
 | --- | --- | --- |
 | `max_nesting_depth` | `64` | Caps recursion depth of constructed elements |
-| `max_elements` | `100_000` | Caps total ASN.1 elements decoded in one call |
+| `max_elements` | `65_536` | Caps total ASN.1 elements decoded in one call |
 | `max_der_len` | `16 MiB` | Caps input buffer size in bytes |
 
 In addition, the DER decoder always rejects:
