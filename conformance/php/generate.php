@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-// Runs every case in ../cases/*.json through spomky-labs/pki-framework 1.6.4 and
+// Runs every case in ../cases/*.json through spomky-labs/pki-framework 1.7.0 and
 // writes deterministic JSON fixtures to ../fixtures/<group>.json.
 
 require __DIR__ . '/vendor/autoload.php';

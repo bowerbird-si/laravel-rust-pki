@@ -4,8 +4,8 @@ schema = 1
 
 [upstream]
 package = "spomky-labs/pki-framework"
-version = "1.6.4"
-commit = "7768557b0dfce77f4be5fa45085fedf195b3b589"
+version = "1.7.0"
+commit = "1b1f82dcc32c7d88257d73262899748160bbf135"
 license = "MIT"
 url = "https://github.com/Spomky-Labs/pki-framework"
 
@@ -16,7 +16,9 @@ php = "8.5"
 
 [environment.packages]
 "brick/math" = "1.0.0"
-"spomky-labs/pki-framework" = "1.6.4"
+"spomky-labs/pki-framework" = "1.7.0"
+
+"symfony/polyfill-intl-normalizer" = "v1.43.0"
 
 [regenerate]
 setup = "install-php-extensions bcmath intl mbstring @composer >/dev/null"

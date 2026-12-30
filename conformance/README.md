@@ -9,7 +9,7 @@ output with those fixtures.
 ```text
 conformance/
 ├── cases/       inputs, one case per call or scenario, each with a stable id
-├── php/         the Composer project that pins spomky-labs/pki-framework 1.6.4
+├── php/         the Composer project that pins spomky-labs/pki-framework 1.7.0
 ├── fixtures/    PHP's output, generated and committed, with provenance
 └── generate.sh  the regeneration command named in parity.toml
 ```
