@@ -381,6 +381,9 @@ impl GeneralSubtree {
                 _ => {}
             }
         }
+        if min < 0 || max.is_some_and(|v| v < 0) {
+            return Err(PkiError::X509("negative GeneralSubtree distance".into()));
+        }
         Ok(Self { base, min, max })
     }
 

@@ -160,7 +160,7 @@ impl PkiService {
     /// Returns [`PkiError`] if PEM decoding fails, limits are exceeded, or any certificate is
     /// malformed.
     pub fn parse_certificate_bundle_pem(&self, pem_str: &str) -> Result<CertificateBundle> {
-        let bundle = self.parse_pem_bundle(pem_str)?;
+        let bundle = PemBundle::from_str_pem_with_limit(pem_str, self.config.max_certificates)?;
         let mut certs = Vec::with_capacity(bundle.len());
         for pem in bundle.all() {
             Element::from_der_exact_with_limits(pem.data(), self.decode_limits())?;
@@ -204,6 +204,9 @@ impl PkiService {
         target: &Certificate,
         intermediates: Option<&CertificateBundle>,
     ) -> Result<CertificationPath> {
+        if intermediates.is_some_and(|b| b.len() >= self.config.max_certificates) {
+            return Err(PkiError::PathBuilding("certificate limit exceeded".into()));
+        }
         CertificationPath::to_target(target, &self.trust_anchors, intermediates)
     }
 
@@ -235,7 +238,7 @@ impl PkiService {
     ) -> Result<PathValidationResult> {
         let mut cfg = self.path_validation_config();
         if let Some(dt) = eval_time {
-            cfg.date_time = dt;
+            cfg.date_time = Some(dt);
         }
         path.validate(&cfg, crypto)
     }
@@ -266,7 +269,22 @@ impl PkiService {
         ac: &'a AttributeCertificate,
         config: &AcValidationConfig,
     ) -> Result<&'a AttributeCertificate> {
-        AcValidator::validate_default(ac, config)
+        let effective = self.attribute_validation_config(config);
+        AcValidator::validate_default(ac, &effective)
+    }
+
+    /// Applies service policy while retaining caller trust anchors and stricter limits.
+    #[must_use]
+    pub fn attribute_validation_config(&self, config: &AcValidationConfig) -> AcValidationConfig {
+        let mut effective = config.clone();
+        let policy = self.path_validation_config();
+        let path = &mut effective.path_validation_config;
+        path.minimum_rsa_key_size = path.minimum_rsa_key_size.max(policy.minimum_rsa_key_size);
+        path.minimum_ec_key_size = path.minimum_ec_key_size.max(policy.minimum_ec_key_size);
+        path.allowed_signature_algorithms
+            .retain(|id| policy.allowed_signature_algorithms.contains(id));
+        path.max_length = path.max_length.min(policy.max_length);
+        effective
     }
 
     fn check_der_len(&self, len: usize) -> Result<()> {

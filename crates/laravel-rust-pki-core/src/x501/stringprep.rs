@@ -59,6 +59,14 @@ impl StringPreparer {
         // Step 1: Transcode
         let mut s = transcode(self.string_type, input)?;
 
+        // Printable ASCII is already normalized and needs no Unicode mapping.
+        if s.bytes().all(|b| (0x20..=0x7e).contains(&b)) {
+            if self.case_fold {
+                s.make_ascii_lowercase();
+            }
+            return Ok(insignificant_space_step(&s));
+        }
+
         // Step 2: Map
         s = map_step(&s, self.case_fold);
 

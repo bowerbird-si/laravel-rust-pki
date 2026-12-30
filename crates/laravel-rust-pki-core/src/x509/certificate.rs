@@ -31,6 +31,9 @@ pub const FORBIDDEN_CSR_EXTENSIONS: &[&str] = &[
     ext_oid::INHIBIT_ANY_POLICY,
     ext_oid::CERTIFICATE_POLICIES,
     ext_oid::AUTHORITY_KEY_IDENTIFIER,
+    ext_oid::SUBJECT_KEY_IDENTIFIER,
+    ext_oid::CRL_DISTRIBUTION_POINTS,
+    ext_oid::AUTHORITY_INFO_ACCESS,
 ];
 
 /// Shared `SignedDER` outer structure decoder (`X509\Feature\SignedDER` in PHP).
@@ -257,10 +260,11 @@ impl TbsCertificate {
             }
         }
         let info = csr.certification_request_info();
+        let requested = info.extension_request()?;
         let mut copied = Vec::new();
         if let Some(allowed) = allowed_extension_oids
             && !allowed.is_empty()
-            && let Some(req_exts) = info.extension_request()
+            && let Some(req_exts) = requested
         {
             for ext in req_exts.all() {
                 if FORBIDDEN_CSR_EXTENSIONS.contains(&ext.oid()) {

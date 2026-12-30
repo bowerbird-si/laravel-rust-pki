@@ -115,7 +115,7 @@ impl IssuerSerial {
         }
         if let Some(ref uid) = self.issuer_uid {
             match tbs.issuer_unique_id() {
-                Some(cert_uid) if cert_uid.bytes() == uid.bytes() => {}
+                Some(cert_uid) if cert_uid == uid => {}
                 _ => return Ok(false),
             }
         }
@@ -892,7 +892,7 @@ impl AcValidator {
 
         // 1. Validate holder path and holder identity
         let mut holder_cfg = config.path_validation_config.clone();
-        holder_cfg.date_time = eval_time;
+        holder_cfg.date_time = Some(eval_time);
         let holder_res = config
             .holder_path
             .validate(&holder_cfg, crypto)
@@ -914,7 +914,7 @@ impl AcValidator {
 
         // 2. Validate issuer path, issuer identity, signature policy, and AC signature
         let mut issuer_cfg = config.path_validation_config.clone();
-        issuer_cfg.date_time = eval_time;
+        issuer_cfg.date_time = Some(eval_time);
         let issuer_res = config
             .issuer_path
             .validate(&issuer_cfg, crypto)

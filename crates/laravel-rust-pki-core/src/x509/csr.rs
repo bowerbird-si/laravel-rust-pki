@@ -43,6 +43,9 @@ impl CertificationRequestInfo {
     ///
     /// Returns [`PkiError::Asn1Encode`] or [`PkiError::X509`] on extension encoding failure.
     pub fn with_extension_request(mut self, extensions: &Extensions) -> Result<Self> {
+        if extensions.is_empty() {
+            return Err(PkiError::X509("empty extensionRequest".into()));
+        }
         self.attributes.retain(|a| a.oid() != OID_EXTENSION_REQUEST);
         let attr_type = AttributeType::new(OID_EXTENSION_REQUEST)?;
         let ext_el = extensions.to_asn1()?;
@@ -80,12 +83,14 @@ impl CertificationRequestInfo {
                 attributes.push(Attribute::from_asn1(item)?);
             }
         }
-        Ok(Self {
+        let info = Self {
             version: Self::VERSION_1,
             subject,
             subject_public_key_info,
             attributes,
-        })
+        };
+        info.extension_request()?;
+        Ok(info)
     }
 
     /// Returns the CSR version (`0`).
@@ -113,14 +118,22 @@ impl CertificationRequestInfo {
     }
 
     /// Extracts the parsed [`Extensions`] from the `extensionRequest` attribute if present.
-    #[must_use]
-    pub fn extension_request(&self) -> Option<Extensions> {
-        let attr = self
+    pub fn extension_request(&self) -> Result<Option<Extensions>> {
+        let mut requests = self
             .attributes
             .iter()
-            .find(|a| a.oid() == OID_EXTENSION_REQUEST)?;
-        let first = attr.values().first()?;
-        Extensions::from_asn1(first.element()).ok()
+            .filter(|a| a.oid() == OID_EXTENSION_REQUEST);
+        let Some(attr) = requests.next() else {
+            return Ok(None);
+        };
+        if requests.next().is_some() || attr.values().len() != 1 {
+            return Err(PkiError::X509("expected one extensionRequest value".into()));
+        }
+        let exts = Extensions::from_asn1(attr.values()[0].element())?;
+        if exts.is_empty() {
+            return Err(PkiError::X509("empty extensionRequest".into()));
+        }
+        Ok(Some(exts))
     }
 
     /// Encodes as an ASN.1 `Sequence`.
@@ -311,5 +324,28 @@ impl CertificationRequest {
     #[must_use]
     pub fn verify_default(&self) -> bool {
         self.verify(&RustCrypto::new())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn extension_request_values() -> Result<()> {
+        let key = OneAsymmetricKey::from_ed25519_seed([42; 32])?;
+        for el in [
+            Element::Sequence(vec![]),
+            Element::Integer(Asn1Integer::from_i64(1)),
+        ] {
+            let mut info =
+                CertificationRequestInfo::new(Name::from_str_dn("CN=Test")?, key.public_key_info()?);
+            let value = AttributeValue::from_asn1(OID_EXTENSION_REQUEST, el)?;
+            info.attributes.push(Attribute::new(
+                AttributeType::new(OID_EXTENSION_REQUEST)?,
+                vec![value],
+            )?);
+            assert!(CertificationRequestInfo::from_asn1(&info.to_asn1()?).is_err());
+        }
+        Ok(())
     }
 }

@@ -1159,6 +1159,7 @@ fn conformance_x509_csr_ac_group() {
                 );
                 let exts: Vec<Value> = info
                     .extension_request()
+                    .unwrap()
                     .map(|e| e.all().iter().map(serialize_extension).collect())
                     .unwrap_or_default();
                 assert_eq!(Value::Array(exts), out["extensions"], "{id}");
@@ -1311,7 +1312,7 @@ fn conformance_x509_csr_ac_group() {
                     AcValidationConfig::new(CertificationPath::new(hcerts), CertificationPath::new(icerts));
                 cfg.evaluation_time = Some(eval_time);
                 cfg.path_validation_config = PathValidationConfig::default_config()
-                    .with_date_time(eval_time)
+                    .with_date_time(UtcDateTime::from_unix_timestamp(0, 0))
                     .with_trust_anchor(anchor);
                 if let Some(targets) = case["targets"].as_array() {
                     for t in targets {
@@ -1535,4 +1536,44 @@ fn synthetic_private_key_formatting() {
         count += 1;
     }
     assert_eq!(count, 6);
+}
+
+#[test]
+fn path_candidates_and_holder() {
+    use laravel_rust_pki_core::x509::{GeneralNames, Holder, IssuerSerial};
+    let data = load_fixture("x509_path");
+    let case = data["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "path-build-3-cert-chain")
+        .unwrap();
+    let parse = |v: &Value| Certificate::from_pem_str(v.as_str().unwrap()).unwrap();
+    let target = parse(&case["target_pem"]);
+    let root = parse(&case["trust_anchors_pems"][0]);
+    let mid = parse(&case["intermediates_pems"][0]);
+    let anchors = CertificationPathBuilder::new(CertificateBundle::new(vec![root, mid.clone()]));
+    let chain = CertificateBundle::new(vec![mid.clone()]);
+    let paths = anchors.all_paths_to_target(&target, Some(&chain)).unwrap();
+    assert_eq!(
+        paths.iter().map(|p| p.certificates().len()).collect::<Vec<_>>(),
+        [2, 3]
+    );
+    let many = CertificationPathBuilder::new(CertificateBundle::new(vec![mid; 101]));
+    assert!(many.all_paths_to_target(&target, None).is_err());
+    let mut holder = Holder {
+        base_certificate_id: Some(IssuerSerial::from_certificate(&target).unwrap()),
+        ..Default::default()
+    };
+    assert!(holder.identifies_certificate(&target).unwrap());
+    holder.entity_name = Some(
+        GeneralNames::new(vec![GeneralName::DirectoryName(
+            Name::from_str_dn("CN=Other Test").unwrap(),
+        )])
+        .unwrap(),
+    );
+    assert!(!holder.identifies_certificate(&target).unwrap());
+    holder.entity_name = None;
+    holder.base_certificate_id.as_mut().unwrap().issuer_uid = Some(BitString::from_bytes(vec![1]));
+    assert!(!holder.identifies_certificate(&target).unwrap());
 }

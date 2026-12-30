@@ -28,7 +28,7 @@ Duplicate extension OIDs in a single `Extensions` sequence are rejected during d
 
 When building a certificate from a CSR with `TbsCertificate::from_csr(&csr, allowed_extension_oids)`:
 
-1. Nine CA-only or sensitive extension OIDs (`BasicConstraints`, `NameConstraints`, `PolicyMappings`, `PolicyConstraints`, `InhibitAnyPolicy`, `AuthorityKeyIdentifier`, `SubjectKeyIdentifier`, `CrlDistributionPoints`, `AuthorityInfoAccess`) are always stripped.
+1. The issuer controls `basicConstraints`, `keyUsage`, `extKeyUsage`, `certificatePolicies`, `nameConstraints`, `policyMappings`, `policyConstraints`, `inhibitAnyPolicy`, `authorityKeyIdentifier`, `subjectKeyIdentifier`, `cRLDistributionPoints` and `authorityInfoAccess`. Listing any of these in the copy allowlist returns an error. Set their values explicitly on the certificate instead.
 2. Only extensions named in the allowlist are copied. Both `None` and `Some(&[])` copy no requested extensions.
 3. Unrecognized critical extensions from the CSR are always dropped.
 
@@ -56,7 +56,7 @@ Note on revocation: upstream `spomky-labs/pki-framework` 1.7.0 does not include 
 
 `AcValidator::validate_default(&ac, &config)` validates:
 
-1. Holder certification path and holder identity binding (`baseCertificateID`, `entityName`, or `objectDigestInfo`)
+1. Holder certification path and holder identity binding (`baseCertificateID` or `entityName`, with both checked when present). Optional `objectDigestInfo` checking supplements these identifiers. A digest alone is insufficient.
 2. Issuer (Attribute Authority) certification path, issuer identity binding, signature policy, and AC signature
 3. AA profile rules: `BasicConstraints` must not have `cA = true`, `KeyUsage` (if present) must include `digitalSignature` or `nonRepudiation`, and if `trusted_attribute_authorities` is configured the issuer must be in that bundle
 4. Attribute certificate validity period, `TargetInformation` targeting, and critical extension checks

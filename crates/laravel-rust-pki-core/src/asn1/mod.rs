@@ -823,6 +823,9 @@ impl ObjectIdentifier {
     /// Returns [`PkiError::Asn1Decode`] or [`PkiError::Asn1Limit`] on empty input, leading `0x80`
     /// octets, truncated base-128 sequences, or sub-identifiers over [`MAX_BASE128_OCTETS`].
     pub fn from_content_der(content: &[u8]) -> Result<Self> {
+        if content.len() > 1024 {
+            return Err(PkiError::Asn1Limit("OID exceeds 1024 bytes".into()));
+        }
         if content.is_empty() {
             return Err(PkiError::Asn1Decode("OID content cannot be empty".into()));
         }
@@ -931,6 +934,9 @@ impl RelativeOid {
     ///
     /// Returns [`PkiError::Asn1Decode`] or [`PkiError::Asn1Limit`] on invalid base-128 encoding.
     pub fn from_content_der(content: &[u8]) -> Result<Self> {
+        if content.len() > 1024 {
+            return Err(PkiError::Asn1Limit("OID exceeds 1024 bytes".into()));
+        }
         if content.is_empty() {
             return Err(PkiError::Asn1Decode("RelativeOID content cannot be empty".into()));
         }
@@ -1036,6 +1042,9 @@ impl Asn1Real {
     ///
     /// Returns [`PkiError::Asn1Encode`] if the string is not a valid decimal number.
     pub fn from_decimal_str(input: &str) -> Result<Self> {
+        if input.len() > 256 {
+            return Err(PkiError::Asn1Limit("decimal REAL exceeds 256 bytes".into()));
+        }
         let s = input.trim();
         if s.is_empty() {
             return Err(PkiError::Asn1Encode("empty REAL string".into()));
@@ -1072,22 +1081,17 @@ impl Asn1Real {
             .checked_sub(frac_trimmed.len() as i64)
             .ok_or_else(|| PkiError::Asn1Encode("REAL exponent underflow".into()))?;
         let combined = format!("{int_part}{frac_trimmed}");
-        let mut mantissa = BigInt::parse_bytes(combined.as_bytes(), 10)
-            .ok_or_else(|| PkiError::Asn1Encode(format!("invalid REAL digits: {input:?}")))?;
-        if mantissa == BigInt::from(0) {
-            return Ok(Self {
-                mantissa: BigInt::from(0),
-                exponent: BigInt::from(0),
-                base: 10,
-                special: None,
-            });
-        }
-        let ten = BigInt::from(10);
-        let zero = BigInt::from(0);
-        while &mantissa % &ten == zero {
-            mantissa /= &ten;
-            exp += 1;
-        }
+        let digits = combined.trim_end_matches('0');
+        let mut mantissa = if digits.is_empty() {
+            exp = 0;
+            BigInt::from(0)
+        } else {
+            exp = exp
+                .checked_add((combined.len() - digits.len()) as i64)
+                .ok_or_else(|| PkiError::Asn1Encode("REAL exponent overflow".into()))?;
+            BigInt::parse_bytes(digits.as_bytes(), 10)
+                .ok_or_else(|| PkiError::Asn1Encode("invalid REAL".into()))?
+        };
         if neg {
             mantissa = -mantissa;
         }
@@ -1261,7 +1265,7 @@ impl Asn1Real {
         if self.special.is_some() {
             return None;
         }
-        let (mut m, mut e) = if self.base == 10 {
+        let (m, mut e) = if self.base == 10 {
             (self.mantissa.clone(), self.exponent.clone())
         } else {
             let f = self.to_f64()?;
@@ -1270,11 +1274,13 @@ impl Asn1Real {
             (parsed.mantissa, parsed.exponent)
         };
         let zero = BigInt::from(0);
-        let ten = BigInt::from(10);
-        while m != zero && &m % &ten == zero {
-            m /= &ten;
-            e += 1;
-        }
+        let text = m.to_str_radix(10);
+        let digits = if m == zero {
+            text.as_str()
+        } else {
+            text.trim_end_matches('0')
+        };
+        e += BigInt::from(text.len() - digits.len());
         let es = if e == zero {
             "+"
         } else if e < zero {
@@ -1283,12 +1289,7 @@ impl Asn1Real {
             ""
         };
         let e_abs = if e < zero { -e } else { e };
-        Some(format!(
-            "{}.E{}{}",
-            m.to_str_radix(10),
-            es,
-            e_abs.to_str_radix(10)
-        ))
+        Some(format!("{}.E{}{}", digits, es, e_abs.to_str_radix(10)))
     }
 
     /// Converts finite `REAL` to `f64`.

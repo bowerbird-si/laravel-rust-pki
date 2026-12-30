@@ -214,6 +214,9 @@ impl UtcDateTime {
     ///
     /// Returns [`PkiError::Asn1Decode`] if the syntax is invalid or the calendar date rolls over.
     pub fn parse_der_utc_time(raw: &str) -> Result<Self> {
+        if !raw.is_ascii() {
+            return Err(PkiError::Asn1Decode("expected ASCII time".into()));
+        }
         let bytes = raw.as_bytes();
         if bytes.len() != 13 || bytes[12] != b'Z' {
             return Err(PkiError::Asn1Decode(format!("invalid DER UTCTime: {raw}")));
@@ -240,6 +243,9 @@ impl UtcDateTime {
     /// Returns [`PkiError::Asn1Decode`] if the syntax is invalid, has trailing fractional zeros,
     /// or has invalid calendar components.
     pub fn parse_der_generalized_time(raw: &str) -> Result<Self> {
+        if !raw.is_ascii() {
+            return Err(PkiError::Asn1Decode("expected ASCII time".into()));
+        }
         let body = raw
             .strip_suffix('Z')
             .ok_or_else(|| PkiError::Asn1Decode(format!("GeneralizedTime must end with Z: {raw}")))?;

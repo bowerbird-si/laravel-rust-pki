@@ -91,7 +91,7 @@ impl Pem {
     ///
     /// Returns [`PkiError::Pem`] if no valid PEM block is found or the Base64 payload is invalid.
     pub fn from_str_pem(input: &str) -> Result<Self> {
-        let mut blocks = parse_pem_blocks(input, true)?;
+        let mut blocks = parse_pem_blocks(input, true, 1)?;
         blocks
             .pop()
             .ok_or_else(|| PkiError::Pem("no PEM block found".into()))
@@ -186,7 +186,11 @@ impl PemBundle {
     ///
     /// Returns [`PkiError::Pem`] if zero PEM blocks are found or any block has invalid Base64.
     pub fn from_str_pem(input: &str) -> Result<Self> {
-        let pems = parse_pem_blocks(input, false)?;
+        Self::from_str_pem_with_limit(input, 4096)
+    }
+    /// Parses a PEM bundle with an explicit block count limit.
+    pub fn from_str_pem_with_limit(input: &str, limit: usize) -> Result<Self> {
+        let pems = parse_pem_blocks(input, false, limit)?;
         if pems.is_empty() {
             return Err(PkiError::Pem("no PEM blocks found in bundle".into()));
         }
@@ -273,7 +277,7 @@ impl fmt::Display for PemBundle {
 }
 
 /// Linear-time scanner matching upstream `PEM::PEM_REGEX` without backtracking/ReDoS risk.
-fn parse_pem_blocks(input: &str, stop_after_first: bool) -> Result<Vec<Pem>> {
+fn parse_pem_blocks(input: &str, stop_after_first: bool, limit: usize) -> Result<Vec<Pem>> {
     if input.len() > DEFAULT_MAX_PEM_LEN {
         return Err(PkiError::Pem(format!(
             "PEM input length {} exceeds limit {DEFAULT_MAX_PEM_LEN}",
@@ -356,6 +360,9 @@ fn parse_pem_blocks(input: &str, stop_after_first: bool) -> Result<Vec<Pem>> {
             && matches!(bytes[scan - 1], b'\r' | b'\n')
             && input[scan..].starts_with(&end_marker)
         {
+            if out.len() >= limit {
+                return Err(PkiError::Asn1Limit("PEM block limit exceeded".into()));
+            }
             let raw_payload = &input[payload..scan];
             let cleaned: String = raw_payload.chars().filter(|c| !c.is_ascii_whitespace()).collect();
             if !cleaned.len().is_multiple_of(4) {

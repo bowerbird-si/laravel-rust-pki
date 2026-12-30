@@ -389,6 +389,10 @@ impl AttributeValue {
         &self.element
     }
 
+    pub(crate) fn identity_text(&self) -> Result<String> {
+        stringprep::transcode(self.element.tag_number(), &self.element.as_string_bytes()?)
+    }
+
     /// Returns the raw string value (or `#<hex-DER>` for non-string elements, matching PHP).
     #[must_use]
     pub fn string_value(&self) -> String {

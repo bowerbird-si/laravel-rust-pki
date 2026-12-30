@@ -194,3 +194,29 @@ fn service_rejects_missing_trust_anchors_file() {
     cfg.trust_anchors_pem_path = Some("/nonexistent/path/to/ca-bundle.pem".to_owned());
     assert!(PkiService::new(cfg).is_err());
 }
+
+#[test]
+fn service_attribute_policy_and_bundle_limit() -> Result<(), Box<dyn std::error::Error>> {
+    use laravel_rust_pki::x509::{AcValidationConfig, CertificationPath};
+    let (root, leaf, _) = synthetic_chain();
+    let mut cfg = PkiConfig::default();
+    assert_eq!(cfg.max_certificates, 100);
+    cfg.max_certificates = 1;
+    let svc = PkiService::new(cfg)?;
+    let pem = leaf.to_pem()?.to_pem_string();
+    assert!(
+        svc.parse_certificate_bundle_pem(&format!("{pem}\n{pem}"))
+            .is_err()
+    );
+    let path = CertificationPath::new(vec![root.clone(), leaf]);
+    let mut ac = AcValidationConfig::new(path.clone(), path);
+    ac.path_validation_config.trust_anchor = Some(root);
+    let effective = svc.attribute_validation_config(&ac).path_validation_config;
+    assert_eq!(effective.minimum_rsa_key_size, 2048);
+    assert!(effective.trust_anchor.is_some());
+    assert_eq!(
+        effective.allowed_signature_algorithms,
+        svc.path_validation_config().allowed_signature_algorithms
+    );
+    Ok(())
+}

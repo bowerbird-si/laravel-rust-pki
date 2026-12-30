@@ -128,7 +128,7 @@ Use `laravel-rust-pki-core` for framework-free projects or `laravel-rust-pki` to
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-31 tests · 224 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
+41 tests · 224 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

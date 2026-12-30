@@ -211,6 +211,18 @@ impl Crypto for RustCrypto {
         public_key: &PublicKeyInfo,
         algo: &AlgorithmIdentifier,
     ) -> Result<bool> {
+        if matches!(
+            public_key.algorithm_identifier().oid(),
+            super::oid::RSA_ENCRYPTION | super::oid::RSASSA_PSS_ENCRYPTION
+        ) {
+            let super::PublicKey::Rsa(key) = public_key.public_key()? else {
+                return Err(PkiError::Crypto("expected RSA key".into()));
+            };
+            let exponent = key.public_exponent().to_u64()?;
+            if key.modulus_bits() > 8192 || !(3..=0x7fffffff).contains(&exponent) || exponent % 2 == 0 {
+                return Err(PkiError::Crypto("unsupported RSA key size or exponent".into()));
+            }
+        }
         if algo.oid() == super::oid::RSASSA_PSS_ENCRYPTION
             && algo.supports_key_algorithm(public_key.algorithm_identifier())
         {
@@ -603,10 +615,10 @@ fn verify_ecdsa(
             let Ok(vk) = k256::ecdsa::VerifyingKey::from_sec1_bytes(point) else {
                 return Ok(false);
             };
-            let Ok(sig) = k256::ecdsa::DerSignature::from_bytes(&sig_der) else {
+            let Ok(sig) = k256::ecdsa::Signature::from_der(&sig_der) else {
                 return Ok(false);
             };
-            vk.verify_prehash(&digest, &sig).is_ok()
+            vk.verify_prehash(&digest, &sig.normalize_s()).is_ok()
         }
         other => {
             return Err(PkiError::Crypto(format!(

@@ -86,11 +86,13 @@ impl HostNameMatcher {
                 _ => (),
             }
         }
-        Ok(fallback
-            && tbs
-                .subject()
-                .all_values_of("2.5.4.3")?
-                .iter()
-                .any(|v| common_host(&v.string_value()).is_some_and(|s| dns(s, &host))))
+        if fallback {
+            for value in tbs.subject().all_values_of("2.5.4.3")? {
+                if common_host(&value.identity_text()?).is_some_and(|s| dns(s, &host)) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     }
 }

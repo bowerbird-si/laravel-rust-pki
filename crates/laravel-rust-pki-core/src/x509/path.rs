@@ -1,7 +1,7 @@
 //! RFC 5280 certification path building, signature policy, name constraints, policy tree, and
 //! path validation (`X509\CertificationPath\*` in PHP).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use sha2::{Digest, Sha256};
 
@@ -22,7 +22,7 @@ pub const MAX_BUILDER_PATH_LENGTH: usize = 10;
 pub const MAX_BUILDER_PATHS: usize = 100;
 /// Maximum DFS nodes visited by [`CertificationPathBuilder`] (`MAX_VISITED_NODES = 1000`).
 pub const MAX_BUILDER_VISITED_NODES: usize = 1000;
-/// Maximum name constraint comparisons per certificate (`MAX_NAME_CONSTRAINT_COMPARISONS = 65536`).
+/// Maximum name constraint comparisons per path (`MAX_NAME_CONSTRAINT_COMPARISONS = 65536`).
 pub const MAX_NAME_CONSTRAINT_COMPARISONS: usize = 65_536;
 /// Maximum nodes in a `PolicyTree` (`PolicyTree::MAX_NODES = 5000`).
 pub const MAX_POLICY_TREE_NODES: usize = 5_000;
@@ -235,7 +235,15 @@ impl CertificationPathBuilder {
     ) -> Result<Vec<CertificationPath>> {
         let mut visited_nodes = 0usize;
         let mut path_visited = HashSet::new();
-        let raw_paths = self.resolve_paths(target, intermediates, &mut path_visited, &mut visited_nodes)?;
+        let anchors = IssuerIndex::new(Some(&self.trust_list))?;
+        let candidates = IssuerIndex::new(intermediates)?;
+        let raw_paths = Self::resolve_paths(
+            &IndexedCert::new(target)?,
+            &anchors,
+            &candidates,
+            &mut path_visited,
+            &mut visited_nodes,
+        )?;
         Ok(raw_paths
             .into_iter()
             .map(CertificationPath::from_trust_list)
@@ -263,9 +271,9 @@ impl CertificationPathBuilder {
     }
 
     fn resolve_paths(
-        &self,
-        target: &Certificate,
-        intermediates: Option<&CertificateBundle>,
+        current: &IndexedCert<'_>,
+        anchors: &IssuerIndex<'_>,
+        candidates: &IssuerIndex<'_>,
         visited: &mut HashSet<[u8; 32]>,
         visited_nodes: &mut usize,
     ) -> Result<Vec<Vec<Certificate>>> {
@@ -277,12 +285,13 @@ impl CertificationPathBuilder {
         }
 
         let mut paths: Vec<Vec<Certificate>> = Vec::new();
-        let trust_issuers = find_issuers(target, &self.trust_list)?;
+        let target = current.cert;
+        let trust_issuers = anchors.find(current);
         for issuer in trust_issuers {
-            if target.der_equals(issuer) {
+            if current.hash == issuer.hash {
                 paths.push(vec![target.clone()]);
             } else {
-                paths.push(vec![issuer.clone(), target.clone()]);
+                paths.push(vec![issuer.cert.clone(), target.clone()]);
             }
             if paths.len() > MAX_BUILDER_PATHS {
                 return Err(PkiError::PathBuilding(format!(
@@ -291,23 +300,15 @@ impl CertificationPathBuilder {
             }
         }
 
-        if let Some(inter_bundle) = intermediates {
-            let target_hash = cert_sha256(target)?;
+        {
+            let target_hash = current.hash;
             visited.insert(target_hash);
             if visited.len() < MAX_BUILDER_PATH_LENGTH {
-                let inter_issuers = find_issuers(target, inter_bundle)?;
-                for issuer in inter_issuers {
-                    if issuer
-                        .is_self_issued()
-                        .map_err(|e| PkiError::PathBuilding(e.to_string()))?
-                    {
+                for issuer in candidates.find(current) {
+                    if issuer.self_issued || visited.contains(&issuer.hash) {
                         continue;
                     }
-                    let issuer_hash = cert_sha256(issuer)?;
-                    if visited.contains(&issuer_hash) {
-                        continue;
-                    }
-                    let subpaths = self.resolve_paths(issuer, Some(inter_bundle), visited, visited_nodes)?;
+                    let subpaths = Self::resolve_paths(issuer, anchors, candidates, visited, visited_nodes)?;
                     for mut sp in subpaths {
                         sp.push(target.clone());
                         paths.push(sp);
@@ -335,38 +336,106 @@ fn cert_sha256(cert: &Certificate) -> Result<[u8; 32]> {
     Ok(out)
 }
 
-fn find_issuers<'a>(target: &Certificate, bundle: &'a CertificateBundle) -> Result<Vec<&'a Certificate>> {
-    let candidates: Vec<&Certificate> = if let Some(ext) = target
-        .tbs_certificate()
-        .extensions()
-        .get(ext_oid::AUTHORITY_KEY_IDENTIFIER)
-        && let ExtensionValue::AuthorityKeyIdentifier {
-            key_identifier: Some(kid),
-            ..
-        } = ext.value()
-    {
-        let matched = bundle.all_by_subject_key_identifier(kid);
-        if matched.is_empty() {
-            bundle.all().iter().collect()
-        } else {
-            matched
-        }
-    } else {
-        bundle.all().iter().collect()
-    };
-
-    let mut out = Vec::new();
-    for cand in candidates {
-        let eq = cand
-            .tbs_certificate()
-            .subject()
-            .rfc5280_equals(target.tbs_certificate().issuer())
-            .map_err(|e| PkiError::PathBuilding(e.to_string()))?;
-        if eq {
-            out.push(cand);
-        }
+// Keep RDN order, sorting only the attributes within one RDN.
+type NameKey = Vec<Vec<(String, u8, Vec<u8>)>>;
+fn name_key(name: &crate::x501::Name) -> Result<NameKey> {
+    name.rdns()
+        .iter()
+        .map(|rdn| {
+            let mut keys = rdn
+                .all()
+                .iter()
+                .map(|a| a.comparison_key())
+                .collect::<Result<Vec<_>>>()
+                .map_err(|e| PkiError::PathBuilding(e.to_string()))?;
+            keys.sort_unstable();
+            Ok(keys)
+        })
+        .collect()
+}
+struct IndexedCert<'a> {
+    cert: &'a Certificate,
+    hash: [u8; 32],
+    subject: NameKey,
+    issuer: NameKey,
+    self_issued: bool,
+}
+impl<'a> IndexedCert<'a> {
+    fn new(cert: &'a Certificate) -> Result<Self> {
+        let subject = name_key(cert.tbs_certificate().subject())?;
+        let issuer = name_key(cert.tbs_certificate().issuer())?;
+        Ok(Self {
+            cert,
+            hash: cert_sha256(cert)?,
+            self_issued: subject == issuer,
+            subject,
+            issuer,
+        })
     }
-    Ok(out)
+}
+#[derive(Default)]
+struct IssuerIndex<'a> {
+    entries: Vec<IndexedCert<'a>>,
+    names: HashMap<NameKey, Vec<usize>>,
+    keys: HashMap<Vec<u8>, HashMap<NameKey, Vec<usize>>>,
+}
+impl<'a> IssuerIndex<'a> {
+    fn new(bundle: Option<&'a CertificateBundle>) -> Result<Self> {
+        let mut index = Self::default();
+        let Some(bundle) = bundle else { return Ok(index) };
+        let mut declared = Vec::new();
+        for (i, c) in bundle.all().iter().enumerate() {
+            let entry = IndexedCert::new(c)?;
+            index.names.entry(entry.subject.clone()).or_default().push(i);
+            let t = c.tbs_certificate();
+            let kid = t.subject_public_key_info().key_identifier();
+            index
+                .keys
+                .entry(kid.to_vec())
+                .or_default()
+                .entry(entry.subject.clone())
+                .or_default()
+                .push(i);
+            if let Some(ext) = t.extensions().get(ext_oid::SUBJECT_KEY_IDENTIFIER)
+                && let ExtensionValue::SubjectKeyIdentifier(ski) = ext.value()
+                && ski.as_slice() != kid
+            {
+                declared.push((ski, i));
+            }
+            index.entries.push(entry);
+        }
+        for (ski, i) in declared {
+            index
+                .keys
+                .entry(ski.clone())
+                .or_default()
+                .entry(index.entries[i].subject.clone())
+                .or_default()
+                .push(i);
+        }
+        Ok(index)
+    }
+    fn find(&self, target: &IndexedCert<'_>) -> impl Iterator<Item = &IndexedCert<'a>> {
+        let mut names = &self.names;
+        if let Some(ext) = target
+            .cert
+            .tbs_certificate()
+            .extensions()
+            .get(ext_oid::AUTHORITY_KEY_IDENTIFIER)
+            && let ExtensionValue::AuthorityKeyIdentifier {
+                key_identifier: Some(kid),
+                ..
+            } = ext.value()
+            && let Some(matches) = self.keys.get(kid)
+        {
+            names = matches;
+        }
+        names
+            .get(&target.issuer)
+            .into_iter()
+            .flatten()
+            .map(|i| &self.entries[*i])
+    }
 }
 
 /// Configuration for RFC 5280 certification path validation (`PathValidationConfig` in PHP).
@@ -379,8 +448,8 @@ pub struct PathValidationConfig {
     pub subject_email_addresses_constrained: bool,
     /// None preserves PHP's path-dependent default. Some(false) ignores anchor constraints.
     pub trust_anchor_constraints_enforced: Option<bool>,
-    /// Reference evaluation time (UTC).
-    pub date_time: UtcDateTime,
+    /// Reference evaluation time (UTC). None reads the clock once per validation.
+    pub date_time: Option<UtcDateTime>,
     /// Maximum intermediate path length (default 3).
     pub max_length: usize,
     /// Acceptable initial policy set (default `[anyPolicy]`).
@@ -416,7 +485,7 @@ impl PathValidationConfig {
     #[must_use]
     pub fn default_config() -> Self {
         Self {
-            date_time: UtcDateTime::now(),
+            date_time: None,
             max_length: 3,
             policy_set: vec![ext_oid::ANY_POLICY.to_owned()],
             trust_anchor: None,
@@ -454,7 +523,7 @@ impl PathValidationConfig {
     /// Sets the evaluation date-time.
     #[must_use]
     pub fn with_date_time(mut self, dt: UtcDateTime) -> Self {
-        self.date_time = dt;
+        self.date_time = Some(dt);
         self
     }
 
@@ -617,6 +686,7 @@ impl PathValidator {
         config: &PathValidationConfig,
         crypto: &dyn Crypto,
     ) -> Result<PathValidationResult> {
+        let evaluation_time = config.date_time.unwrap_or_else(UtcDateTime::now);
         let heads = certificates.first().is_some_and(|c| c.der_equals(trust_anchor));
         let constrain =
             config.trust_anchor_constraints_enforced == Some(true) && (!heads || certificates.len() > 1);
@@ -641,13 +711,14 @@ impl PathValidator {
         let mut working_public_key_algo = working_public_key.algorithm_identifier().clone();
         let mut working_issuer_name = trust_anchor.tbs_certificate().subject().clone();
         let mut max_path_length: usize = config.max_length;
+        let mut comparisons = 0usize;
 
         let mut policy_set = config.policy_set.clone();
         if constrain {
             let tbs = trust_anchor.tbs_certificate();
             if tbs.subject().is_empty()
-                || config.date_time < tbs.validity().not_before()
-                || config.date_time > tbs.validity().not_after()
+                || evaluation_time < tbs.validity().not_before()
+                || evaluation_time > tbs.validity().not_after()
             {
                 return Err(PkiError::PathValidation(
                     "invalid trust anchor subject or validity".into(),
@@ -722,12 +793,12 @@ impl PathValidator {
             // 6.1.3(a)(2): validity time check
             let nb = tbs.validity().not_before();
             let na = tbs.validity().not_after();
-            if config.date_time < nb {
+            if evaluation_time < nb {
                 return Err(PkiError::PathValidation(format!(
                     "certificate at index {i} is not valid before {nb}"
                 )));
             }
-            if config.date_time > na {
+            if evaluation_time > na {
                 return Err(PkiError::PathValidation(format!(
                     "certificate at index {i} expired after {na}"
                 )));
@@ -749,7 +820,13 @@ impl PathValidator {
                 .is_self_issued()
                 .map_err(|e| PkiError::PathValidation(e.to_string()))?;
             if is_final || !self_issued {
-                check_certificate_name_constraints(config, cert, &permitted_subtrees, &excluded_subtrees)?;
+                check_certificate_name_constraints(
+                    config,
+                    cert,
+                    &permitted_subtrees,
+                    &excluded_subtrees,
+                    &mut comparisons,
+                )?;
             }
 
             // 6.1.3(d)(e): certificate policies
@@ -956,6 +1033,16 @@ fn assert_subtree_supported(subtree: &GeneralSubtree) -> Result<()> {
             "NameConstraints GeneralSubtree non-default minimum/maximum is not supported".into(),
         ));
     }
+    match &subtree.base {
+        GeneralName::DnsName(base) | GeneralName::Uri(base) if !base.is_empty() => {
+            return host_check(base.strip_prefix('.').unwrap_or(base), false);
+        }
+        GeneralName::Rfc822Name(base) => {
+            matches_rfc822("test@example.test", base)?;
+            return Ok(());
+        }
+        _ => (),
+    }
     match subtree.base {
         GeneralName::Rfc822Name(_)
         | GeneralName::DnsName(_)
@@ -985,14 +1072,14 @@ fn certificate_names(cert: &Certificate, cfg: &PathValidationConfig) -> Result<V
         let emails = tbs.subject().all_values_of(attr_oid::EMAIL_ADDRESS)?;
         for email in emails {
             names.push(
-                GeneralName::rfc822(email.string_value())
+                GeneralName::rfc822(email.identity_text()?)
                     .map_err(|_| PkiError::PathValidation("invalid subject email".into()))?,
             );
         }
     }
     if cfg.common_name_hosts_constrained {
         for cn in tbs.subject().all_values_of(attr_oid::COMMON_NAME)? {
-            if let Some(host) = super::host::common_host(&cn.string_value()) {
+            if let Some(host) = super::host::common_host(&cn.identity_text()?) {
                 names.push(GeneralName::DnsName(host.to_owned()));
             }
         }
@@ -1005,34 +1092,36 @@ fn check_certificate_name_constraints(
     cert: &Certificate,
     permitted_sets: &[Vec<GeneralSubtree>],
     excluded: &[GeneralSubtree],
+    comparisons: &mut usize,
 ) -> Result<()> {
     if permitted_sets.is_empty() && excluded.is_empty() {
         return Ok(());
     }
     let names = certificate_names(cert, cfg)?;
-    let mut comparisons = 0usize;
-
+    let cost = permitted_sets
+        .iter()
+        .flatten()
+        .chain(excluded)
+        .map(subtree_cost)
+        .fold(0usize, usize::saturating_add);
+    *comparisons = comparisons.saturating_add(cost.saturating_mul(names.len()));
+    if *comparisons > MAX_NAME_CONSTRAINT_COMPARISONS {
+        return Err(PkiError::PathValidation(
+            "name constraint comparison limit exceeded".into(),
+        ));
+    }
     for name in &names {
         for pset in permitted_sets {
-            let matching_type: Vec<&GeneralSubtree> =
-                pset.iter().filter(|s| s.base.tag() == name.tag()).collect();
-            if matching_type.is_empty() {
-                continue;
-            }
+            let mut applicable = false;
             let mut matched = false;
-            for sub in matching_type {
-                comparisons += subtree_cost(sub);
-                if comparisons > MAX_NAME_CONSTRAINT_COMPARISONS {
-                    return Err(PkiError::PathValidation(
-                        "name constraint comparisons exceeded safety limit".into(),
-                    ));
-                }
+            for sub in pset.iter().filter(|s| s.base.tag() == name.tag()) {
+                applicable = true;
                 if name_matches_subtree(name, &sub.base)? {
                     matched = true;
                     break;
                 }
             }
-            if !matched {
+            if applicable && !matched {
                 return Err(PkiError::PathValidation(format!(
                     "name {} is not permitted by NameConstraints",
                     name.to_string_value()
@@ -1041,12 +1130,6 @@ fn check_certificate_name_constraints(
         }
 
         for sub in excluded.iter().filter(|s| s.base.tag() == name.tag()) {
-            comparisons += subtree_cost(sub);
-            if comparisons > MAX_NAME_CONSTRAINT_COMPARISONS {
-                return Err(PkiError::PathValidation(
-                    "name constraint comparisons exceeded safety limit".into(),
-                ));
-            }
             if name_intersects_subtree(name, &sub.base)? {
                 return Err(PkiError::PathValidation(format!(
                     "name {} is excluded by NameConstraints",
@@ -1083,22 +1166,28 @@ fn is_valid_dns_host(host: &str) -> bool {
     true
 }
 
-fn matches_dns(name: &str, base: &str) -> bool {
-    let n = name.to_ascii_lowercase();
-    let b = base.to_ascii_lowercase();
-    if !is_valid_dns_host(&n) {
-        return false;
+fn host_check(host: &str, wildcards: bool) -> Result<()> {
+    if !is_valid_dns_host(host) || (!wildcards && host.contains('*')) {
+        return Err(PkiError::PathValidation(
+            "invalid host in name constraints".into(),
+        ));
     }
-    if b.is_empty() {
-        return true;
-    }
-    if let Some(stripped) = b.strip_prefix('.') {
-        is_valid_dns_host(stripped) && n.ends_with(&b)
-    } else {
-        is_valid_dns_host(&b) && (n == b || n.ends_with(&format!(".{b}")))
-    }
+    Ok(())
 }
-
+fn matches_host(name: &str, base: &str, dns: bool) -> Result<bool> {
+    host_check(name, dns)?;
+    if base.is_empty() {
+        return Ok(true);
+    }
+    let b = base.to_ascii_lowercase();
+    host_check(b.strip_prefix('.').unwrap_or(&b), false)?;
+    let n = name.to_ascii_lowercase();
+    Ok(if b.starts_with('.') {
+        n.ends_with(&b)
+    } else {
+        n == b || dns && n.ends_with(&format!(".{b}"))
+    })
+}
 fn label_covers(pattern_label: &str, target_label: &str) -> bool {
     let Some(first_star) = pattern_label.find('*') else {
         return pattern_label == target_label;
@@ -1111,65 +1200,37 @@ fn label_covers(pattern_label: &str, target_label: &str) -> bool {
         && target_label.ends_with(suffix)
 }
 
-fn intersects_dns(name: &str, base: &str) -> bool {
-    if matches_dns(name, base) {
-        return true;
+fn intersects_dns(name: &str, base: &str) -> Result<bool> {
+    if matches_host(name, base, true)? {
+        return Ok(true);
+    }
+    if !name.contains('*') {
+        return Ok(false);
     }
     let n = name.to_ascii_lowercase();
-    if !n.contains('*') || !is_valid_dns_host(&n) {
-        return false;
-    }
     let b = base.to_ascii_lowercase();
-    let (subdomain_only, b_host) = match b.strip_prefix('.') {
-        Some(rest) => (true, rest),
-        None => (false, b.as_str()),
-    };
-    if b_host.is_empty() {
-        return true;
-    }
-    if !is_valid_dns_host(b_host) {
-        return false;
-    }
-    let n_labels: Vec<&str> = n.split('.').rev().collect();
-    let b_labels: Vec<&str> = b_host.split('.').rev().collect();
-    if subdomain_only && n_labels.len() <= b_labels.len() {
-        return false;
-    }
-    if n_labels.len() < b_labels.len() {
-        return false;
-    }
-    for (nl, bl) in n_labels.iter().zip(b_labels.iter()) {
-        if !label_covers(nl, bl) {
-            return false;
-        }
-    }
-    true
+    let labels: Vec<_> = n.split('.').rev().collect();
+    let suffix: Vec<_> = b.strip_prefix('.').unwrap_or(&b).split('.').rev().collect();
+    Ok(labels.len() >= suffix.len() + usize::from(b.starts_with('.'))
+        && labels.iter().zip(suffix).all(|(l, r)| label_covers(l, r)))
 }
-
-fn matches_rfc822(name: &str, base: &str) -> bool {
-    let Some((n_local, n_host_raw)) = name.rsplit_once('@') else {
-        return false;
+fn matches_rfc822(name: &str, base: &str) -> Result<bool> {
+    let mailbox = |s: &str| {
+        s.rfind('@')
+            .filter(|i| *i > 0)
+            .ok_or_else(|| PkiError::PathValidation("invalid mailbox".into()))
     };
-    let n_host = n_host_raw.to_ascii_lowercase();
-    if !is_valid_dns_host(&n_host) {
-        return false;
+    let i = mailbox(name)?;
+    let host = &name[i + 1..];
+    if base.contains('@') {
+        let j = mailbox(base)?;
+        let domain = &base[j + 1..];
+        host_check(domain, false)?;
+        host_check(host, false)?;
+        return Ok(name[..i] == base[..j] && host.eq_ignore_ascii_case(domain));
     }
-    if base.is_empty() {
-        return true;
-    }
-    if let Some((b_local, b_host_raw)) = base.rsplit_once('@') {
-        let b_host = b_host_raw.to_ascii_lowercase();
-        is_valid_dns_host(&b_host) && n_local == b_local && n_host == b_host
-    } else {
-        let b = base.to_ascii_lowercase();
-        if let Some(stripped) = b.strip_prefix('.') {
-            is_valid_dns_host(stripped) && n_host.ends_with(&b)
-        } else {
-            is_valid_dns_host(&b) && n_host == b
-        }
-    }
+    matches_host(host, base, false)
 }
-
 /// Strict RFC 3986 URI authority host extractor matching PHP `NameConstraintsMatcher::extractURIHost`.
 fn extract_uri_host(uri: &str) -> Option<String> {
     if uri.contains('\\') {
@@ -1228,26 +1289,23 @@ fn extract_uri_host(uri: &str) -> Option<String> {
     Some(lower)
 }
 
-fn matches_uri(name: &str, base: &str) -> bool {
-    let Some(host) = extract_uri_host(name) else {
-        return false;
-    };
-    if base.is_empty() {
-        return true;
-    }
-    let b = base.to_ascii_lowercase();
-    if let Some(stripped) = b.strip_prefix('.') {
-        is_valid_dns_host(stripped) && host.ends_with(&b)
-    } else {
-        is_valid_dns_host(&b) && host == b
-    }
+fn matches_uri(name: &str, base: &str) -> Result<bool> {
+    let host = extract_uri_host(name).ok_or_else(|| PkiError::PathValidation("invalid URI host".into()))?;
+    matches_host(&host, base, false)
 }
-
 fn name_matches_subtree(name: &GeneralName, base: &GeneralName) -> Result<bool> {
+    if matches!(
+        name,
+        GeneralName::Ipv4 { mask: Some(_), .. } | GeneralName::Ipv6 { mask: Some(_), .. }
+    ) {
+        return Err(PkiError::PathValidation(
+            "certificate IP address has a mask".into(),
+        ));
+    }
     match (name, base) {
-        (GeneralName::DnsName(n), GeneralName::DnsName(b)) => Ok(matches_dns(n, b)),
-        (GeneralName::Rfc822Name(n), GeneralName::Rfc822Name(b)) => Ok(matches_rfc822(n, b)),
-        (GeneralName::Uri(n), GeneralName::Uri(b)) => Ok(matches_uri(n, b)),
+        (GeneralName::DnsName(n), GeneralName::DnsName(b)) => matches_host(n, b, true),
+        (GeneralName::Rfc822Name(n), GeneralName::Rfc822Name(b)) => matches_rfc822(n, b),
+        (GeneralName::Uri(n), GeneralName::Uri(b)) => matches_uri(n, b),
         (GeneralName::DirectoryName(n), GeneralName::DirectoryName(b)) => b
             .is_prefix_of(n)
             .map_err(|e| PkiError::PathValidation(e.to_string())),
@@ -1283,7 +1341,7 @@ fn name_matches_subtree(name: &GeneralName, base: &GeneralName) -> Result<bool> 
 
 fn name_intersects_subtree(name: &GeneralName, base: &GeneralName) -> Result<bool> {
     match (name, base) {
-        (GeneralName::DnsName(n), GeneralName::DnsName(b)) => Ok(intersects_dns(n, b)),
+        (GeneralName::DnsName(n), GeneralName::DnsName(b)) => intersects_dns(n, b),
         _ => name_matches_subtree(name, base),
     }
 }
@@ -1326,7 +1384,10 @@ impl PolicyTree {
     }
 
     fn step(&mut self) -> Result<()> {
-        self.steps += 1;
+        self.charge(1)
+    }
+    fn charge(&mut self, n: usize) -> Result<()> {
+        self.steps = self.steps.saturating_add(n);
         if self.steps > MAX_POLICY_TREE_STEPS {
             return Err(PkiError::PathValidation(
                 "PolicyTree exceeded maximum steps".into(),
@@ -1403,7 +1464,7 @@ impl PolicyTree {
             }
             let mut matched = false;
             for &p_idx in &parents {
-                self.step()?;
+                self.charge(1 + self.nodes[p_idx].expected_policy_set.len())?;
                 if self.nodes[p_idx].expected_policy_set.iter().any(|e| e == &pi.oid) {
                     matched = true;
                     self.add_child(p_idx, pi.oid.clone(), pi.qualifiers.clone(), vec![pi.oid.clone()])?;
@@ -1423,6 +1484,7 @@ impl PolicyTree {
             && allow_any_policy
         {
             for &p_idx in &parents {
+                self.charge(self.nodes[p_idx].expected_policy_set.len())?;
                 let expected = self.nodes[p_idx].expected_policy_set.clone();
                 let existing_child_oids: HashSet<String> = self.nodes[p_idx]
                     .children
@@ -1448,22 +1510,14 @@ impl PolicyTree {
         depth: usize,
         mapping_allowed: bool,
     ) -> Result<bool> {
-        // Group mappings by issuer_domain_policy
-        let mut by_issuer: Vec<(&str, Vec<String>)> = Vec::new();
+        self.charge(mappings.len())?;
+        let mut by_issuer = std::collections::BTreeMap::<&str, Vec<String>>::new();
         for m in mappings {
-            if let Some((_, list)) = by_issuer
-                .iter_mut()
-                .find(|(k, _)| *k == m.issuer_domain_policy.as_str())
-            {
-                list.push(m.subject_domain_policy.clone());
-            } else {
-                by_issuer.push((
-                    m.issuer_domain_policy.as_str(),
-                    vec![m.subject_domain_policy.clone()],
-                ));
-            }
+            by_issuer
+                .entry(&m.issuer_domain_policy)
+                .or_default()
+                .push(m.subject_domain_policy.clone());
         }
-
         let level = self.nodes_at_depth(depth);
         if mapping_allowed {
             for (idp, sdps) in by_issuer {
@@ -1471,6 +1525,7 @@ impl PolicyTree {
                 for &idx in &level {
                     self.step()?;
                     if self.nodes[idx].valid_policy == idp {
+                        self.charge(sdps.len())?;
                         self.nodes[idx].expected_policy_set = sdps.clone();
                         found = true;
                     }
@@ -1483,6 +1538,7 @@ impl PolicyTree {
                                 continue;
                             };
                             let quals = self.nodes[idx].qualifiers.clone();
+                            self.charge(sdps.len())?;
                             self.add_child(parent_idx, idp.to_owned(), quals, sdps.clone())?;
                         }
                     }
@@ -1625,4 +1681,32 @@ fn collect_constraints(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn constrained_name_syntax() {
+        for (name, base) in [
+            ("admin.example.test.", "example.test"),
+            ("*.example.test.", "example.test"),
+            ("a.example.test", "example.test."),
+        ] {
+            assert!(intersects_dns(name, base).is_err());
+        }
+        assert!(matches_rfc822("a@evil.test.", "evil.test").is_err());
+        assert!(matches_uri(r"https://evil.test\x", "evil.test").is_err());
+    }
+    #[test]
+    fn policy_mapping_budget() {
+        let mut tree = PolicyTree::initial();
+        tree.steps = MAX_POLICY_TREE_STEPS;
+        let mapping = PolicyMapping {
+            issuer_domain_policy: "1.2.3".into(),
+            subject_domain_policy: "1.2.4".into(),
+        };
+        assert!(tree.process_mappings(&[mapping], 1, true).is_err());
+    }
 }
