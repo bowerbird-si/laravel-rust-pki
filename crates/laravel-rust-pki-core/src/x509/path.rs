@@ -22,7 +22,7 @@ pub const MAX_BUILDER_PATH_LENGTH: usize = 10;
 pub const MAX_BUILDER_PATHS: usize = 100;
 /// Maximum DFS nodes visited by [`CertificationPathBuilder`] (`MAX_VISITED_NODES = 1000`).
 pub const MAX_BUILDER_VISITED_NODES: usize = 1000;
-/// Maximum name constraint comparisons per path (`MAX_NAME_CONSTRAINT_COMPARISONS = 65536`).
+/// Maximum name constraint comparisons per validation call (`MAX_NAME_CONSTRAINT_COMPARISONS = 65536`).
 pub const MAX_NAME_CONSTRAINT_COMPARISONS: usize = 65_536;
 /// Maximum nodes in a `PolicyTree` (`PolicyTree::MAX_NODES = 5000`).
 pub const MAX_POLICY_TREE_NODES: usize = 5_000;
@@ -183,6 +183,14 @@ impl CertificationPath {
         config: &PathValidationConfig,
         crypto: &dyn Crypto,
     ) -> Result<PathValidationResult> {
+        self.validate_with_budget(config, crypto, &mut ValidationBudget::default())
+    }
+    fn validate_with_budget(
+        &self,
+        config: &PathValidationConfig,
+        crypto: &dyn Crypto,
+        budget: &mut ValidationBudget,
+    ) -> Result<PathValidationResult> {
         if self.certificates.is_empty() {
             return Err(PkiError::PathValidation("certification path is empty".into()));
         }
@@ -196,7 +204,7 @@ impl CertificationPath {
             None => &self.certificates[0],
         };
         let _ = self.anchored_in_trust_list;
-        PathValidator::validate(&self.certificates, anchor, config, crypto)
+        PathValidator::validate_with_budget(&self.certificates, anchor, config, crypto, budget)
     }
 
     /// Validates this certification path using the default [`RustCrypto`] backend.
@@ -235,8 +243,8 @@ impl CertificationPathBuilder {
     ) -> Result<Vec<CertificationPath>> {
         let mut visited_nodes = 0usize;
         let mut path_visited = HashSet::new();
-        let anchors = IssuerIndex::new(Some(&self.trust_list))?;
-        let candidates = IssuerIndex::new(intermediates)?;
+        let anchors = IssuerIndex::new(Some(&self.trust_list));
+        let candidates = IssuerIndex::new(intermediates);
         let raw_paths = Self::resolve_paths(
             &IndexedCert::new(target)?,
             &anchors,
@@ -248,6 +256,40 @@ impl CertificationPathBuilder {
             .into_iter()
             .map(CertificationPath::from_trust_list)
             .collect())
+    }
+
+    /// Tries paths in increasing length order with one evaluation time and work budget.
+    ///
+    /// # Errors
+    ///
+    /// Returns a building error or the first validation error when no path succeeds.
+    pub fn validate_to_target(
+        &self,
+        target: &Certificate,
+        intermediates: Option<&CertificateBundle>,
+        config: &PathValidationConfig,
+        crypto: &dyn Crypto,
+    ) -> Result<PathValidationResult> {
+        let mut paths = self.all_paths_to_target(target, intermediates)?;
+        paths.sort_by_key(|p| p.certificates().len());
+        let mut config = config.clone();
+        config.date_time.get_or_insert_with(UtcDateTime::now);
+        let mut budget = ValidationBudget::default();
+        let mut first = None;
+        for path in paths {
+            match path.validate_with_budget(&config, crypto, &mut budget) {
+                Ok(result) => return Ok(result),
+                Err(err) => {
+                    first.get_or_insert(err);
+                }
+            }
+            if budget.exhausted() {
+                break;
+            }
+        }
+        Err(first.unwrap_or_else(|| {
+            PkiError::PathBuilding("no certification path could be built to any trust anchor".into())
+        }))
     }
 
     /// Finds the shortest certification path to `target` (`shortestPathToTarget`).
@@ -328,14 +370,6 @@ impl CertificationPathBuilder {
     }
 }
 
-fn cert_sha256(cert: &Certificate) -> Result<[u8; 32]> {
-    let der = cert.to_der().map_err(|e| PkiError::PathBuilding(e.to_string()))?;
-    let digest = Sha256::digest(&der);
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&digest);
-    Ok(out)
-}
-
 // Keep RDN order, sorting only the attributes within one RDN.
 type NameKey = Vec<Vec<(String, u8, Vec<u8>)>>;
 fn name_key(name: &crate::x501::Name) -> Result<NameKey> {
@@ -366,7 +400,7 @@ impl<'a> IndexedCert<'a> {
         let issuer = name_key(cert.tbs_certificate().issuer())?;
         Ok(Self {
             cert,
-            hash: cert_sha256(cert)?,
+            hash: Sha256::digest(cert.der_bytes()).into(),
             self_issued: subject == issuer,
             subject,
             issuer,
@@ -380,12 +414,14 @@ struct IssuerIndex<'a> {
     keys: HashMap<Vec<u8>, HashMap<NameKey, Vec<usize>>>,
 }
 impl<'a> IssuerIndex<'a> {
-    fn new(bundle: Option<&'a CertificateBundle>) -> Result<Self> {
+    fn new(bundle: Option<&'a CertificateBundle>) -> Self {
         let mut index = Self::default();
-        let Some(bundle) = bundle else { return Ok(index) };
+        let Some(bundle) = bundle else { return index };
         let mut declared = Vec::new();
-        for (i, c) in bundle.all().iter().enumerate() {
-            let entry = IndexedCert::new(c)?;
+        for c in bundle.all() {
+            // An issuer needs comparable names. The target is indexed separately.
+            let Ok(entry) = IndexedCert::new(c) else { continue };
+            let i = index.entries.len();
             index.names.entry(entry.subject.clone()).or_default().push(i);
             let t = c.tbs_certificate();
             let kid = t.subject_public_key_info().key_identifier();
@@ -413,7 +449,7 @@ impl<'a> IssuerIndex<'a> {
                 .or_default()
                 .push(i);
         }
-        Ok(index)
+        index
     }
     fn find(&self, target: &IndexedCert<'_>) -> impl Iterator<Item = &IndexedCert<'a>> {
         let mut names = &self.names;
@@ -686,6 +722,21 @@ impl PathValidator {
         config: &PathValidationConfig,
         crypto: &dyn Crypto,
     ) -> Result<PathValidationResult> {
+        Self::validate_with_budget(
+            certificates,
+            trust_anchor,
+            config,
+            crypto,
+            &mut ValidationBudget::default(),
+        )
+    }
+    fn validate_with_budget(
+        certificates: &[Certificate],
+        trust_anchor: &Certificate,
+        config: &PathValidationConfig,
+        crypto: &dyn Crypto,
+        budget: &mut ValidationBudget,
+    ) -> Result<PathValidationResult> {
         let evaluation_time = config.date_time.unwrap_or_else(UtcDateTime::now);
         let heads = certificates.first().is_some_and(|c| c.der_equals(trust_anchor));
         let constrain =
@@ -701,7 +752,7 @@ impl PathValidator {
             return Err(PkiError::PathValidation("empty certification path".into()));
         }
 
-        let mut policy_tree: Option<PolicyTree> = Some(PolicyTree::initial());
+        let mut policy_tree = Some(PolicyTree::initial(&mut budget.policy)?);
         let mut permitted_subtrees: Vec<Vec<GeneralSubtree>> = Vec::new();
         let mut excluded_subtrees: Vec<GeneralSubtree> = Vec::new();
         let mut explicit_policy: usize = if config.explicit_policy { 0 } else { n + 1 };
@@ -711,7 +762,6 @@ impl PathValidator {
         let mut working_public_key_algo = working_public_key.algorithm_identifier().clone();
         let mut working_issuer_name = trust_anchor.tbs_certificate().subject().clone();
         let mut max_path_length: usize = config.max_length;
-        let mut comparisons = 0usize;
 
         let mut policy_set = config.policy_set.clone();
         if constrain {
@@ -784,6 +834,10 @@ impl PathValidator {
             ) {
                 return Err(PkiError::PathValidation(reason));
             }
+            budget.signatures += 1;
+            if budget.signatures > MAX_SIGNATURE_CHECKS {
+                return Err(PkiError::PathValidation("signature check limit exceeded".into()));
+            }
             if !cert.verify(&working_public_key, crypto) {
                 return Err(PkiError::PathValidation(format!(
                     "signature verification failed for certificate at index {i}"
@@ -825,7 +879,7 @@ impl PathValidator {
                     cert,
                     &permitted_subtrees,
                     &excluded_subtrees,
-                    &mut comparisons,
+                    &mut budget.comparisons,
                 )?;
             }
 
@@ -1098,43 +1152,50 @@ fn check_certificate_name_constraints(
         return Ok(());
     }
     let names = certificate_names(cert, cfg)?;
-    let cost = permitted_sets
-        .iter()
-        .flatten()
-        .chain(excluded)
-        .map(subtree_cost)
-        .fold(0usize, usize::saturating_add);
-    *comparisons = comparisons.saturating_add(cost.saturating_mul(names.len()));
+    let mut groups = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for name in &names {
+        groups.entry(name.tag()).or_default().push(name);
+    }
+    for subtree in permitted_sets.iter().flatten().chain(excluded) {
+        if let Some(group) = groups.get(&subtree.base.tag()) {
+            *comparisons = comparisons.saturating_add(subtree_cost(subtree).saturating_mul(group.len()));
+        }
+    }
     if *comparisons > MAX_NAME_CONSTRAINT_COMPARISONS {
         return Err(PkiError::PathValidation(
             "name constraint comparison limit exceeded".into(),
         ));
     }
-    for name in &names {
+    for (tag, group) in groups {
         for pset in permitted_sets {
-            let mut applicable = false;
-            let mut matched = false;
-            for sub in pset.iter().filter(|s| s.base.tag() == name.tag()) {
-                applicable = true;
-                if name_matches_subtree(name, &sub.base)? {
-                    matched = true;
-                    break;
+            let applicable: Vec<_> = pset.iter().filter(|s| s.base.tag() == tag).collect();
+            if applicable.is_empty() {
+                continue;
+            }
+            for name in &group {
+                let mut matched = false;
+                for sub in &applicable {
+                    if name_matches_subtree(name, &sub.base)? {
+                        matched = true;
+                        break;
+                    }
+                }
+                if !matched {
+                    return Err(PkiError::PathValidation(format!(
+                        "name {} is not permitted by NameConstraints",
+                        name.to_string_value()
+                    )));
                 }
             }
-            if applicable && !matched {
-                return Err(PkiError::PathValidation(format!(
-                    "name {} is not permitted by NameConstraints",
-                    name.to_string_value()
-                )));
-            }
         }
-
-        for sub in excluded.iter().filter(|s| s.base.tag() == name.tag()) {
-            if name_intersects_subtree(name, &sub.base)? {
-                return Err(PkiError::PathValidation(format!(
-                    "name {} is excluded by NameConstraints",
-                    name.to_string_value()
-                )));
+        for sub in excluded.iter().filter(|s| s.base.tag() == tag) {
+            for name in &group {
+                if name_intersects_subtree(name, &sub.base)? {
+                    return Err(PkiError::PathValidation(format!(
+                        "name {} is excluded by NameConstraints",
+                        name.to_string_value()
+                    )));
+                }
             }
         }
     }
@@ -1361,15 +1422,45 @@ struct PolicyNode {
     alive: bool,
 }
 
-#[derive(Debug, Clone)]
-struct PolicyTree {
-    nodes: Vec<PolicyNode>,
-    steps: usize,
+const MAX_SIGNATURE_CHECKS: usize = 256;
+#[derive(Default)]
+struct ValidationBudget {
+    signatures: usize,
+    comparisons: usize,
+    policy: PolicyWork,
 }
-
-impl PolicyTree {
-    fn initial() -> Self {
-        Self {
+impl ValidationBudget {
+    fn exhausted(&self) -> bool {
+        self.signatures >= MAX_SIGNATURE_CHECKS
+            || self.comparisons > MAX_NAME_CONSTRAINT_COMPARISONS
+            || self.policy.steps > MAX_POLICY_TREE_STEPS
+            || self.policy.nodes >= MAX_POLICY_TREE_NODES
+    }
+}
+#[derive(Default)]
+struct PolicyWork {
+    steps: usize,
+    nodes: usize,
+}
+impl PolicyWork {
+    fn add_node(&mut self) -> Result<()> {
+        if self.nodes >= MAX_POLICY_TREE_NODES {
+            return Err(PkiError::PathValidation(
+                "PolicyTree exceeded maximum nodes".into(),
+            ));
+        }
+        self.nodes += 1;
+        Ok(())
+    }
+}
+struct PolicyTree<'a> {
+    nodes: Vec<PolicyNode>,
+    work: &'a mut PolicyWork,
+}
+impl<'a> PolicyTree<'a> {
+    fn initial(work: &'a mut PolicyWork) -> Result<Self> {
+        work.add_node()?;
+        Ok(Self {
             nodes: vec![PolicyNode {
                 valid_policy: ext_oid::ANY_POLICY.to_owned(),
                 qualifiers: Vec::new(),
@@ -1379,16 +1470,16 @@ impl PolicyTree {
                 depth: 0,
                 alive: true,
             }],
-            steps: 0,
-        }
+            work,
+        })
     }
 
     fn step(&mut self) -> Result<()> {
         self.charge(1)
     }
     fn charge(&mut self, n: usize) -> Result<()> {
-        self.steps = self.steps.saturating_add(n);
-        if self.steps > MAX_POLICY_TREE_STEPS {
+        self.work.steps = self.work.steps.saturating_add(n);
+        if self.work.steps > MAX_POLICY_TREE_STEPS {
             return Err(PkiError::PathValidation(
                 "PolicyTree exceeded maximum steps".into(),
             ));
@@ -1404,11 +1495,7 @@ impl PolicyTree {
         expected_policy_set: Vec<String>,
     ) -> Result<usize> {
         self.step()?;
-        if self.nodes.len() >= MAX_POLICY_TREE_NODES {
-            return Err(PkiError::PathValidation(
-                "PolicyTree exceeded maximum nodes".into(),
-            ));
-        }
+        self.work.add_node()?;
         let depth = self.nodes[parent_idx].depth + 1;
         let idx = self.nodes.len();
         self.nodes.push(PolicyNode {
@@ -1701,8 +1788,11 @@ mod tests {
     }
     #[test]
     fn policy_mapping_budget() {
-        let mut tree = PolicyTree::initial();
-        tree.steps = MAX_POLICY_TREE_STEPS;
+        let mut work = PolicyWork {
+            steps: MAX_POLICY_TREE_STEPS,
+            nodes: 0,
+        };
+        let mut tree = PolicyTree::initial(&mut work).unwrap_or_else(|e| panic!("{e}"));
         let mapping = PolicyMapping {
             issuer_domain_policy: "1.2.3".into(),
             subject_domain_policy: "1.2.4".into(),

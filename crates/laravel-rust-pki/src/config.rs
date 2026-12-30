@@ -48,6 +48,9 @@ pub struct PkiConfig {
     /// Maximum peer certificates per chain, including the target.
     #[env(with = read_max_certificates, default = 100)]
     pub max_certificates: usize,
+    /// Maximum trust anchors loaded from the configured PEM file.
+    #[env(with = read_max_trust_anchors, default = 4096)]
+    pub max_trust_anchors: usize,
     /// Maximum intermediate path length during RFC 5280 validation (`PKI_MAX_PATH_LENGTH`,
     /// default `3`).
     #[env(with = read_max_path_length, default = DEFAULT_MAX_PATH_LENGTH)]
@@ -85,6 +88,9 @@ impl PkiConfig {
         }
         if self.max_nesting_depth < 1 {
             return Err(ConfigError::new("PKI_MAX_NESTING_DEPTH must be greater than 0."));
+        }
+        if self.max_trust_anchors == 0 {
+            return Err(ConfigError::new("PKI_MAX_TRUST_ANCHORS must be positive."));
         }
         if self.max_certificates == 0 {
             return Err(ConfigError::new("PKI_MAX_CERTIFICATES must be positive."));
@@ -138,6 +144,9 @@ fn read_max_der_len(env: &Env) -> Option<usize> {
     env.get::<usize>("PKI_MAX_DER_LEN")
 }
 
+fn read_max_trust_anchors(env: &Env) -> Option<usize> {
+    env.get::<usize>("PKI_MAX_TRUST_ANCHORS")
+}
 fn read_max_certificates(env: &Env) -> Option<usize> {
     env.get::<usize>("PKI_MAX_CERTIFICATES")
 }
@@ -164,6 +173,7 @@ fn read_env_error(env: &Env) -> Option<ConfigError> {
         "PKI_MAX_ELEMENTS",
         "PKI_MAX_DER_LEN",
         "PKI_MAX_CERTIFICATES",
+        "PKI_MAX_TRUST_ANCHORS",
         "PKI_MAX_PATH_LENGTH",
         "PKI_MIN_RSA_KEY_SIZE",
         "PKI_MIN_EC_KEY_SIZE",

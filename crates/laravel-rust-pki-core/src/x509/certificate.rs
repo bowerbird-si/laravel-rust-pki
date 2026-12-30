@@ -568,13 +568,13 @@ impl TbsCertificate {
         ])
         .to_der();
 
-        Ok(Certificate {
+        Ok(Certificate(std::sync::Arc::new(CertificateData {
             tbs,
             signature_algorithm: algo.clone(),
             signature: sig,
-            raw_tbs_der: Some(tbs_der),
-            raw_der: Some(cert_der),
-        })
+            raw_tbs_der: tbs_der,
+            raw_der: cert_der,
+        })))
     }
 
     /// Signs using the default [`RustCrypto`] backend.
@@ -607,12 +607,15 @@ pub(crate) fn generate_random_serial(size: usize) -> Asn1Integer {
 
 /// X.509 public key certificate (`X509\Certificate\Certificate` in PHP).
 #[derive(Debug, Clone)]
-pub struct Certificate {
+pub struct Certificate(std::sync::Arc<CertificateData>);
+
+#[derive(Debug)]
+struct CertificateData {
     tbs: TbsCertificate,
     signature_algorithm: AlgorithmIdentifier,
     signature: Signature,
-    raw_tbs_der: Option<Vec<u8>>,
-    raw_der: Option<Vec<u8>>,
+    raw_tbs_der: Vec<u8>,
+    raw_der: Vec<u8>,
 }
 
 impl Certificate {
@@ -649,13 +652,13 @@ impl Certificate {
             ));
         }
 
-        Ok(Self {
+        Ok(Self(std::sync::Arc::new(CertificateData {
             tbs,
             signature_algorithm: algo,
             signature: sig,
-            raw_tbs_der: Some(tbs_raw.to_vec()),
-            raw_der: Some(data.to_vec()),
-        })
+            raw_tbs_der: tbs_raw.to_vec(),
+            raw_der: data.to_vec(),
+        })))
     }
 
     /// Decodes a `CERTIFICATE` PEM block (`Certificate::fromPEM`).
@@ -685,41 +688,33 @@ impl Certificate {
 
     /// Returns the `TBSCertificate`.
     #[must_use]
-    pub const fn tbs_certificate(&self) -> &TbsCertificate {
-        &self.tbs
+    pub fn tbs_certificate(&self) -> &TbsCertificate {
+        &self.0.tbs
     }
 
     /// Returns the outer signature algorithm identifier.
     #[must_use]
-    pub const fn signature_algorithm(&self) -> &AlgorithmIdentifier {
-        &self.signature_algorithm
+    pub fn signature_algorithm(&self) -> &AlgorithmIdentifier {
+        &self.0.signature_algorithm
     }
 
     /// Returns the parsed signature value.
     #[must_use]
-    pub const fn signature(&self) -> &Signature {
-        &self.signature
+    pub fn signature(&self) -> &Signature {
+        &self.0.signature
     }
 
-    /// Returns the DER bytes (verbatim if decoded from DER; `Certificate::toDER`).
+    /// Returns an owned copy of the signed certificate DER.
     ///
     /// # Errors
     ///
-    /// Returns [`PkiError::Asn1Encode`] or [`PkiError::X509`] if encoding fails.
+    /// Signed certificates always have DER. The result type matches the other encoders.
     pub fn to_der(&self) -> Result<Vec<u8>> {
-        if let Some(ref raw) = self.raw_der {
-            return Ok(raw.clone());
-        }
-        let tbs_der = match &self.raw_tbs_der {
-            Some(b) => b.clone(),
-            None => self.tbs.to_asn1()?.to_der(),
-        };
-        Ok(Element::Sequence(vec![
-            Element::DerData(tbs_der),
-            self.signature_algorithm.to_asn1()?,
-            Element::BitString(self.signature.bit_string()),
-        ])
-        .to_der())
+        Ok(self.0.raw_der.clone())
+    }
+
+    pub(crate) fn der_bytes(&self) -> &[u8] {
+        &self.0.raw_der
     }
 
     /// Encodes as a `CERTIFICATE` [`Pem`].
@@ -734,10 +729,8 @@ impl Certificate {
     /// Constant-time DER octet equality (`Certificate::equals` in PHP).
     #[must_use]
     pub fn der_equals(&self, other: &Self) -> bool {
-        match (self.to_der(), other.to_der()) {
-            (Ok(a), Ok(b)) => a.len() == b.len() && bool::from(a.ct_eq(&b)),
-            _ => false,
-        }
+        let (a, b) = (self.der_bytes(), other.der_bytes());
+        a.len() == b.len() && bool::from(a.ct_eq(b))
     }
 
     /// Returns `true` if subject DN equals issuer DN (`Certificate::isSelfIssued`).
@@ -746,7 +739,7 @@ impl Certificate {
     ///
     /// Returns [`PkiError::X501`] if StringPrep fails (fail-closed).
     pub fn is_self_issued(&self) -> Result<bool> {
-        self.tbs.subject().rfc5280_equals(self.tbs.issuer())
+        self.0.tbs.subject().rfc5280_equals(self.0.tbs.issuer())
     }
 
     /// Looser subject-identity check matching serial, computed SPKI key ID, and subject DN
@@ -756,29 +749,22 @@ impl Certificate {
     ///
     /// Returns [`PkiError::X501`] if StringPrep fails.
     pub fn has_equal_subject_identity(&self, other: &Self) -> Result<bool> {
-        let same_serial = self.tbs.serial_number() == other.tbs.serial_number();
-        let same_kid = self.tbs.subject_public_key_info().key_identifier()
-            == other.tbs.subject_public_key_info().key_identifier();
-        Ok(same_serial && same_kid && self.tbs.subject().rfc5280_equals(other.tbs.subject())?)
+        let same_serial = self.0.tbs.serial_number() == other.0.tbs.serial_number();
+        let same_kid = self.0.tbs.subject_public_key_info().key_identifier()
+            == other.0.tbs.subject_public_key_info().key_identifier();
+        Ok(same_serial && same_kid && self.0.tbs.subject().rfc5280_equals(other.0.tbs.subject())?)
     }
 
     /// Verifies the certificate signature over the original raw `TBSCertificate` DER bytes
     /// (`Certificate::verify` in PHP; fail-closed bool predicate).
     #[must_use]
     pub fn verify(&self, issuer_public_key: &PublicKeyInfo, crypto: &dyn Crypto) -> bool {
-        let tbs_der = match &self.raw_tbs_der {
-            Some(b) => b.clone(),
-            None => match self.tbs.to_asn1() {
-                Ok(el) => el.to_der(),
-                Err(_) => return false,
-            },
-        };
         crypto
             .verify(
-                &tbs_der,
-                &self.signature,
+                &self.0.raw_tbs_der,
+                &self.0.signature,
                 issuer_public_key,
-                &self.signature_algorithm,
+                &self.0.signature_algorithm,
             )
             .unwrap_or(false)
     }

@@ -46,7 +46,7 @@ fn round_trip() -> Result<Vec<u8>, laravel_rust_pki::PkiError> {
 
 [[example]]
 title = "Validate a certificate chain against a trust anchor"
-text = "Build and validate the shortest RFC 5280 certification path using a hardened signature and key-size policy."
+text = "Validate RFC 5280 certification paths shortest first using a hardened signature and key-size policy."
 lang = "rust"
 code = """
 use laravel_rust_pki::x509::{Certificate, CertificateBundle, CertificationPath, PathValidationConfig};

@@ -773,6 +773,18 @@ pub struct ObjectIdentifier {
     arcs: Vec<u64>,
 }
 
+fn dotted_arcs(arcs: &[u64]) -> String {
+    use std::fmt::Write as _;
+    let mut text = String::with_capacity(arcs.len() * 2);
+    for arc in arcs {
+        if !text.is_empty() {
+            text.push('.');
+        }
+        let _ = write!(text, "{arc}");
+    }
+    text
+}
+
 impl ObjectIdentifier {
     /// Parses a dotted OID string (e.g. `"1.2.840.113549.1.1.11"`).
     ///
@@ -842,7 +854,7 @@ impl ObjectIdentifier {
         while offset < content.len() {
             arcs.push(decode_base128(content, &mut offset, "OID")?);
         }
-        let oid = arcs.iter().map(u64::to_string).collect::<Vec<_>>().join(".");
+        let oid = dotted_arcs(&arcs);
         Ok(Self { oid, arcs })
     }
 
@@ -945,7 +957,7 @@ impl RelativeOid {
         while offset < content.len() {
             arcs.push(decode_base128(content, &mut offset, "RelativeOID")?);
         }
-        let oid = arcs.iter().map(u64::to_string).collect::<Vec<_>>().join(".");
+        let oid = dotted_arcs(&arcs);
         Ok(Self { oid, arcs })
     }
 

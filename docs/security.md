@@ -10,7 +10,7 @@ For vulnerability reporting and supported release lines, see [SECURITY.md](../SE
 2. **Linear-time PEM parsing:** `Pem` and `PemBundle` scan boundaries in a single linear pass with no backtracking regular expressions and require strict Base64 padding.
 3. **Cryptographic libraries** The core uses RustCrypto libraries. The `ml-dsa` crate is unaudited and `x448` is a prerelease. See [PHP 1.7 compatibility](php-1-7.md).
 4. **Trust-anchor and RFC 5280 enforcement:** Peer-supplied chains (`CertificationPath::from_certificate_chain`) refuse to validate without an explicit `trust_anchor`. `Certificate::from_der` verifies verbatim `TBSCertificate` bytes and outer/inner `AlgorithmIdentifier` DER equality. `PathValidator` enforces validity, RFC 4518 name chaining, `BasicConstraints`, `KeyUsage`, `NameConstraints` (bounded to 65,536 comparisons), `PolicyTree` (bounded to 5,000 nodes / 262,144 steps), and critical extensions.
-5. **Safe CSR extension filtering:** `TbsCertificate::from_csr` always strips 9 sensitive CA/path-control OIDs, applies caller allowlists, and drops unknown critical extensions.
+5. **Safe CSR extension filtering:** `TbsCertificate::from_csr` always strips 12 sensitive CA/path-control OIDs, applies caller allowlists, and drops unknown critical extensions.
 6. **Memory safety and fuzzing:** Both workspace crates enforce `#![forbid(unsafe_code)]`, `#![deny(missing_docs)]`, `clippy::unwrap_used = "deny"`, and `clippy::expect_used = "deny"`. Four `libFuzzer` targets (`parse_asn1`, `parse_pem`, `parse_dn`, `parse_x509`) with committed synthetic seed corpora live in `fuzz/`.
 
 ## What your application must still do

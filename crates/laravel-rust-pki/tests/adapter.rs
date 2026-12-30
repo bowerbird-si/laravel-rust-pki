@@ -220,3 +220,144 @@ fn service_attribute_policy_and_bundle_limit() -> Result<(), Box<dyn std::error:
     );
     Ok(())
 }
+
+#[test]
+fn trust_store_and_peer_limits() -> Result<(), Box<dyn std::error::Error>> {
+    let (root, _, _) = synthetic_chain();
+    let mut file = NamedTempFile::new()?;
+    let text = (root.to_pem()?.to_pem_string() + "\n").repeat(101);
+    file.write_all(text.as_bytes())?;
+    let mut cfg = PkiConfig::default();
+    cfg.trust_anchors_pem_path = Some(file.path().to_string_lossy().into_owned());
+    let service = PkiService::new(cfg.clone())?;
+    assert_eq!(service.trust_anchors().len(), 101);
+    assert!(service.parse_certificate_bundle_pem(&text).is_err());
+    cfg.max_trust_anchors = 100;
+    assert!(PkiService::new(cfg).is_err());
+    Ok(())
+}
+
+#[test]
+fn issuer_candidates() -> Result<(), Box<dyn std::error::Error>> {
+    use laravel_rust_pki::x509::{
+        CertificationPathBuilder, ExtensionValue, GeneralName, GeneralNames, GeneralSubtree, ext_oid,
+    };
+    let root_key = OneAsymmetricKey::generate_ed25519()?;
+    let mid_key = OneAsymmetricKey::generate_ed25519()?;
+    let other = OneAsymmetricKey::generate_ed25519()?;
+    let start = UtcDateTime::from_ymd_hms(2025, 1, 1, 0, 0, 0)?;
+    let now = UtcDateTime::from_ymd_hms(2026, 6, 1, 0, 0, 0)?;
+    let expired = UtcDateTime::from_ymd_hms(2026, 1, 1, 0, 0, 0)?;
+    let end = UtcDateTime::from_ymd_hms(2027, 1, 1, 0, 0, 0)?;
+    let ca = |subject: &str, key: &OneAsymmetricKey, until, serial| {
+        TbsCertificate::new(
+            Name::from_str_dn(subject)?,
+            key.public_key_info()?,
+            Name::from_str_dn("CN=Test Root")?,
+            Validity::new(start, until),
+        )
+        .with_serial_number(Asn1Integer::from_i64(serial))
+        .with_extensions(Extensions::new(vec![
+            Extension::basic_constraints(true, true, None),
+            Extension::key_usage(true, KeyUsageFlags::KEY_CERT_SIGN),
+        ]))
+        .sign_default(&AlgorithmIdentifier::Ed25519, &root_key)
+    };
+    let root = ca("CN=Test Root", &root_key, end, 1)?;
+    let old_root = ca("CN=Test Root", &root_key, expired, 2)?;
+    let mid = ca("CN=Test CA", &mid_key, end, 3)?;
+    let old = ca("CN=Test CA", &mid_key, expired, 4)?;
+    let alternate = ca("CN=Test CA", &other, end, 5)?;
+    let skipped = ca(&format!("CN=a{}", "\u{301}".repeat(32)), &other, end, 6)?;
+    let leaf = TbsCertificate::new(
+        Name::from_str_dn("CN=Test Leaf")?,
+        other.public_key_info()?,
+        Name::from_str_dn("CN=Test CA")?,
+        Validity::new(start, end),
+    )
+    .with_serial_number(Asn1Integer::from_i64(7))
+    .with_extensions(Extensions::new(vec![Extension::new(
+        ext_oid::SUBJECT_ALT_NAME,
+        false,
+        ExtensionValue::SubjectAltName(GeneralNames::new(vec![
+            GeneralName::dns("leaf.example.test")?;
+            200
+        ])?),
+    )]))
+    .sign_default(&AlgorithmIdentifier::Ed25519, &mid_key)?;
+    let validate = |anchors, issuers| {
+        PkiService::new(PkiConfig::default())
+            .unwrap_or_else(|e| panic!("{e}"))
+            .with_trust_anchors(CertificateBundle::new(anchors))
+            .validate_certificate(&leaf, Some(&CertificateBundle::new(issuers)), Some(now))
+    };
+    validate(vec![root.clone()], vec![old.clone(), mid.clone()])?;
+    validate(vec![old_root, root.clone()], vec![mid.clone()])?;
+    validate(vec![root.clone()], vec![alternate.clone(), mid.clone()])?;
+    validate(vec![mid.clone(), root.clone()], vec![mid.clone()])?;
+    validate(
+        vec![skipped.clone(), root.clone()],
+        vec![skipped.clone(), mid.clone()],
+    )?;
+    let first = validate(vec![root.clone()], vec![old.clone()])
+        .err()
+        .ok_or("expected invalid path")?;
+    assert_eq!(
+        first.to_string(),
+        validate(vec![root.clone()], vec![old, alternate])
+            .err()
+            .ok_or("expected invalid path")?
+            .to_string()
+    );
+    let builder = CertificationPathBuilder::new(CertificateBundle::new(vec![root]));
+    assert!(builder.all_paths_to_target(&skipped, None).is_err());
+    let paths = builder.all_paths_to_target(&leaf, Some(&CertificateBundle::new(vec![mid.clone(); 99])))?;
+    assert_eq!(paths.len(), 99);
+    for path in paths {
+        assert!(std::ptr::eq(
+            path.certificates()[2].tbs_certificate(),
+            leaf.tbs_certificate()
+        ));
+    }
+    let subtree = |base| GeneralSubtree {
+        base,
+        min: 0,
+        max: None,
+    };
+    let mut excluded = vec![subtree(GeneralName::dns("other.test")?); 200];
+    excluded.extend(vec![
+        subtree(GeneralName::Ipv4 {
+            addr: [10, 0, 0, 0].into(),
+            mask: Some([255, 0, 0, 0].into())
+        });
+        100
+    ]);
+    excluded.extend(vec![subtree(GeneralName::directory_name_str("CN=Other")?); 50]);
+    let constrain = |excluded| {
+        mid.tbs_certificate()
+            .clone()
+            .with_additional_extensions([Extension::new(
+                ext_oid::NAME_CONSTRAINTS,
+                true,
+                ExtensionValue::NameConstraints {
+                    permitted: None,
+                    excluded: Some(excluded),
+                },
+            )])
+            .sign_default(&AlgorithmIdentifier::Ed25519, &root_key)
+    };
+    let constrained = constrain(excluded.clone())?;
+    excluded.push(subtree(GeneralName::dns("leaf.example.test")?));
+    let denied = constrain(excluded)?;
+    let anchor = ca("CN=Test Root", &root_key, end, 8)?;
+    validate(vec![anchor.clone()], vec![constrained.clone()])?;
+    // Each path fits by itself. A second full comparison pass exceeds the shared limit.
+    let first = validate(vec![anchor.clone()], vec![denied.clone()])
+        .err()
+        .ok_or("expected excluded name")?;
+    let combined = validate(vec![anchor], vec![denied, constrained])
+        .err()
+        .ok_or("expected combined limit")?;
+    assert_eq!(combined.to_string(), first.to_string());
+    Ok(())
+}

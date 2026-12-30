@@ -55,11 +55,13 @@ impl PkiService {
                     "failed to read PKI_TRUST_ANCHORS_PEM_PATH '{path}': {err}"
                 ))
             })?;
-            let bundle = service.parse_certificate_bundle_pem(&pem_text).map_err(|err| {
-                ConfigError::new(format!(
-                    "failed to parse PKI_TRUST_ANCHORS_PEM_PATH '{path}': {err}"
-                ))
-            })?;
+            let bundle = service
+                .parse_bundle(&pem_text, service.config.max_trust_anchors)
+                .map_err(|err| {
+                    ConfigError::new(format!(
+                        "failed to parse PKI_TRUST_ANCHORS_PEM_PATH '{path}': {err}"
+                    ))
+                })?;
             service.trust_anchors = bundle;
         }
         Ok(service)
@@ -160,7 +162,10 @@ impl PkiService {
     /// Returns [`PkiError`] if PEM decoding fails, limits are exceeded, or any certificate is
     /// malformed.
     pub fn parse_certificate_bundle_pem(&self, pem_str: &str) -> Result<CertificateBundle> {
-        let bundle = PemBundle::from_str_pem_with_limit(pem_str, self.config.max_certificates)?;
+        self.parse_bundle(pem_str, self.config.max_certificates)
+    }
+    fn parse_bundle(&self, pem_str: &str, limit: usize) -> Result<CertificateBundle> {
+        let bundle = PemBundle::from_str_pem_with_limit(pem_str, limit)?;
         let mut certs = Vec::with_capacity(bundle.len());
         for pem in bundle.all() {
             Element::from_der_exact_with_limits(pem.data(), self.decode_limits())?;
@@ -204,10 +209,17 @@ impl PkiService {
         target: &Certificate,
         intermediates: Option<&CertificateBundle>,
     ) -> Result<CertificationPath> {
+        self.check_bundle_sizes(intermediates)?;
+        CertificationPath::to_target(target, &self.trust_anchors, intermediates)
+    }
+    fn check_bundle_sizes(&self, intermediates: Option<&CertificateBundle>) -> Result<()> {
+        if self.trust_anchors.len() > self.config.max_trust_anchors {
+            return Err(PkiError::PathBuilding("trust anchor limit exceeded".into()));
+        }
         if intermediates.is_some_and(|b| b.len() >= self.config.max_certificates) {
             return Err(PkiError::PathBuilding("certificate limit exceeded".into()));
         }
-        CertificationPath::to_target(target, &self.trust_anchors, intermediates)
+        Ok(())
     }
 
     /// Validates `path` using this service's configured [`PathValidationConfig`] and the default
@@ -243,7 +255,7 @@ impl PkiService {
         path.validate(&cfg, crypto)
     }
 
-    /// Builds the shortest path from this service's trust anchors to `target` and validates it
+    /// Tries candidate paths to `target` shortest first and returns the first valid result
     /// under the configured policy.
     ///
     /// # Errors
@@ -255,8 +267,11 @@ impl PkiService {
         intermediates: Option<&CertificateBundle>,
         eval_time: Option<UtcDateTime>,
     ) -> Result<PathValidationResult> {
-        let path = self.build_path(target, intermediates)?;
-        self.validate_path(&path, eval_time)
+        self.check_bundle_sizes(intermediates)?;
+        let mut cfg = self.path_validation_config();
+        cfg.date_time = eval_time.or(cfg.date_time);
+        laravel_rust_pki_core::x509::CertificationPathBuilder::new(self.trust_anchors.clone())
+            .validate_to_target(target, intermediates, &cfg, &RustCrypto::new())
     }
 
     /// Validates an RFC 5755 [`AttributeCertificate`] against `config` using [`RustCrypto`].
