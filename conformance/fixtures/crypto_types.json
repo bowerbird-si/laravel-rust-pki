@@ -504,6 +504,36 @@
                 "class": "Ed448Signature",
                 "bit_string_hex": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
             }
+        },
+        {
+            "id": "pkcs8-test-only-x25519",
+            "op": "pkcs8_decode",
+            "ability": "crypto.keys_rfc8410",
+            "pem": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VuBCIEICoqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioq\n-----END PRIVATE KEY-----\n",
+            "out": {
+                "ok": true,
+                "version": 0,
+                "oid": "1.3.101.110",
+                "private_key_class": "X25519PrivateKey",
+                "has_public_key_data": false,
+                "der_hex": "302e020100300506032b656e042204202a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a",
+                "public_key_id_hex": "4168b8f22a750534d19f4c5196fc845b8d61ac08"
+            }
+        },
+        {
+            "id": "pkcs8-test-only-x448",
+            "op": "pkcs8_decode",
+            "ability": "crypto.keys_rfc8410",
+            "pem": "-----BEGIN PRIVATE KEY-----\nMEYCAQAwBQYDK2VvBDoEOCoqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioq\nKioqKioqKioqKioqKioqKioqKioqKioq\n-----END PRIVATE KEY-----\n",
+            "out": {
+                "ok": true,
+                "version": 0,
+                "oid": "1.3.101.111",
+                "private_key_class": "X448PrivateKey",
+                "has_public_key_data": false,
+                "der_hex": "3046020100300506032b656f043a04382a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a",
+                "public_key_id_hex": "5d6bba87103723c6187804821188f9ac138ff12a"
+            }
         }
     ]
 }

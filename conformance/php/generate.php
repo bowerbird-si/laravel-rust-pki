@@ -1111,6 +1111,11 @@ function opPathValidate(array $case): array
     }
     $cfg = PathValidationConfig::defaultConfig()
         ->withDateTime(new DateTimeImmutable((string) $case['date_time'], new DateTimeZone('UTC')));
+    if (isset($case['enforce_anchor'])) {
+        $cfg = $cfg->withTrustAnchorConstraintsEnforced($case['enforce_anchor'])
+            ->withSubjectEmailAddressesConstrained($case['subject_email'])
+            ->withCommonNameHostsConstrained($case['common_name']);
+    }
     if (isset($case['trust_anchor_pem'])) {
         $cfg = $cfg->withTrustAnchor(Certificate::fromPEM(PEM::fromString((string) $case['trust_anchor_pem'])));
     }
