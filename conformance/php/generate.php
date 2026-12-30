@@ -193,6 +193,10 @@ function runCase(array $case): array
 function dispatch(array $case): array
 {
     return match ($case['op']) {
+        'host_match' => ['matches' => \SpomkyLabs\Pki\X509\Certificate\HostNameMatcher::create()
+            ->withLegacyCommonNameFallback($case['legacy'])
+            ->matches(Certificate::fromDER(base64_decode($case['cert_der'], true)), $case['host'])],
+        'pss_verify' => opPssVerify($case),
         'asn1_decode' => opAsn1Decode($case),
         'asn1_encode' => opAsn1Encode($case),
         'asn1_set_sort' => opAsn1SetSort($case),
@@ -1148,7 +1152,14 @@ function opPathValidate(array $case): array
     }
     $result = $path->validate($cfg);
     return [
+        'anchor_policies' => array_map(static fn ($p): string => $p->oid(), $result->userConstrainedPolicies()),
         'leaf_serial' => $result->certificate()->tbsCertificate()->serialNumber(),
         'policies' => array_map(static fn ($p): string => $p->oid(), $result->policies()),
     ];
+}
+
+function opPssVerify(array $case): array
+{
+    $certificate = Certificate::fromDER(base64_decode($case['cert_der'], true));
+    return ['verified' => $certificate->verify($certificate->tbsCertificate()->subjectPublicKeyInfo())];
 }

@@ -82,6 +82,7 @@
             "date_time": "2026-06-15T12:00:00Z",
             "out": {
                 "ok": true,
+                "anchor_policies": [],
                 "leaf_serial": "3001",
                 "policies": []
             }
@@ -98,6 +99,7 @@
             "date_time": "2026-06-15T12:00:00Z",
             "out": {
                 "ok": true,
+                "anchor_policies": [],
                 "leaf_serial": "4002",
                 "policies": []
             }
@@ -113,6 +115,7 @@
             "date_time": "2026-06-15T12:00:00Z",
             "out": {
                 "ok": true,
+                "anchor_policies": [],
                 "leaf_serial": "5001",
                 "policies": []
             }
@@ -209,6 +212,7 @@
             ],
             "out": {
                 "ok": true,
+                "anchor_policies": [],
                 "leaf_serial": "8301",
                 "policies": []
             }
@@ -225,6 +229,7 @@
             "date_time": "2026-06-15T12:00:00Z",
             "out": {
                 "ok": true,
+                "anchor_policies": [],
                 "leaf_serial": "8102",
                 "policies": []
             }
@@ -280,6 +285,7 @@
             "date_time": "2026-06-15T12:00:00Z",
             "out": {
                 "ok": true,
+                "anchor_policies": [],
                 "leaf_serial": "8002",
                 "policies": []
             }
@@ -338,6 +344,9 @@
             ],
             "out": {
                 "ok": true,
+                "anchor_policies": [
+                    "1.2.3.1"
+                ],
                 "leaf_serial": "8202",
                 "policies": [
                     "1.2.3.2"

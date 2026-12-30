@@ -26,12 +26,12 @@ command = "conformance/generate.sh"
 outputs = ["conformance/fixtures"]
 
 [fixtures]
-count = 204
+count = 222
 source = "self"
 
 [parity]
 level = "full"
-verified = 2026-12-16
+verified = 2026-12-30
 
 # ---------------------------------------------------------------------------
 # 1. ASN.1 DER encoding & decoding
@@ -634,3 +634,34 @@ tests = [
   "conformance/cases/x509_path.json#policy-tree-mapped-ok",
   "conformance/cases/x509_path.json#policy-tree-err-inhibit-mapping",
 ]
+
+[[ability]]
+id = "x509.host_name"
+upstream = "HostNameMatcher::matches"
+status = "covered"
+core = false
+tests = ["crates/laravel-rust-pki-core/tests/conformance.rs::conformance_modern", "conformance/cases/modern.json#host-0"]
+
+[[ability]]
+id = "crypto.pss"
+upstream = "RSASSAPSSVerifier::verify"
+status = "diverged"
+reason = "The native verifiers require matching message and MGF1 hashes and a positive salt length."
+core = false
+tests = ["crates/laravel-rust-pki-core/tests/conformance.rs::conformance_modern", "conformance/cases/modern.json#pss-sha256"]
+
+[[ability]]
+id = "crypto.ml_dsa"
+upstream = "MLDSAPrivateKey and MLDSAPublicKey"
+status = "diverged"
+reason = "Signing and derivation use RFC 9881 seed keys because the shared backend profile does not import expanded-only private keys."
+core = false
+tests = ["crates/laravel-rust-pki-core/tests/modern.rs::ml_dsa_seed_keys"]
+
+[[ability]]
+id = "crypto.encrypted_pkcs8"
+upstream = "EncryptedPrivateKeyInfo and PBES2"
+status = "diverged"
+reason = "Both ports bound PBKDF2 inputs and import AES-CBC and 3DES-CBC envelopes. Single DES and RC2 are excluded."
+core = false
+tests = ["crates/laravel-rust-pki-core/tests/modern.rs::encrypted_key_round_trip"]
