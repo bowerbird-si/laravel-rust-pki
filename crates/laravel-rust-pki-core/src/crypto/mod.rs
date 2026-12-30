@@ -4,7 +4,11 @@
 
 pub mod algorithm;
 pub mod bridge;
+pub mod encrypted;
+pub use encrypted::EncryptedPrivateKeyInfo;
 pub mod keys;
+pub mod mldsa;
+pub mod pss;
 pub mod signature;
 
 pub use algorithm::{AlgorithmIdentifier, curve, ec_curve_order_bits, oid};

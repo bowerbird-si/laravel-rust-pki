@@ -74,7 +74,7 @@ impl StringPreparer {
         // Step 4: Prohibit
         prohibit_step(&s)?;
 
-        // Step 5: Check Bidi (no-op matching upstream PHP 1.6.4)
+        // Step 5: Check Bidi (no-op matching upstream PHP 1.7.0)
 
         // Step 6: Insignificant non-substring space handling
         Ok(insignificant_space_step(&s))

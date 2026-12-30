@@ -119,7 +119,7 @@ impl RsaPublicKey {
 }
 
 /// PKCS#1 RSA private key (`CryptoTypes\Asymmetric\RSA\RSAPrivateKey` in PHP).
-#[derive(Debug, Clone, PartialEq, Eq, ZeroizeOnDrop)]
+#[derive(Clone, PartialEq, Eq, ZeroizeOnDrop)]
 pub struct RsaPrivateKey {
     #[zeroize(skip)]
     modulus: Vec<u8>,
@@ -335,7 +335,7 @@ impl EcPublicKey {
 }
 
 /// SEC 1 / RFC 5915 EC private key (`CryptoTypes\Asymmetric\EC\ECPrivateKey` in PHP).
-#[derive(Debug, Clone, PartialEq, Eq, ZeroizeOnDrop)]
+#[derive(Clone, PartialEq, Eq, ZeroizeOnDrop)]
 pub struct EcPrivateKey {
     private_key: Vec<u8>,
     #[zeroize(skip)]
@@ -536,7 +536,7 @@ impl Rfc8410PublicKey {
 }
 
 /// RFC 8410 raw private key (`Ed25519PrivateKey`, `Ed448PrivateKey`, `X25519PrivateKey`, `X448PrivateKey`).
-#[derive(Debug, Clone, PartialEq, Eq, ZeroizeOnDrop)]
+#[derive(Clone, PartialEq, Eq, ZeroizeOnDrop)]
 pub struct Rfc8410PrivateKey {
     #[zeroize(skip)]
     kind: Rfc8410Kind,
@@ -593,18 +593,50 @@ impl Rfc8410PrivateKey {
         self.public_bytes.as_deref()
     }
 
-    /// Returns the [`Rfc8410PublicKey`] if public key bytes were supplied (matches PHP: does not
-    /// derive public key from scalar).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`PkiError::Crypto`] if no public key bytes were stored.
+    /// Returns the stored public key or derives it from the RFC 8410 private key.
     pub fn public_key(&self) -> Result<Rfc8410PublicKey> {
-        let pub_b = self
-            .public_bytes
-            .as_ref()
-            .ok_or_else(|| PkiError::Crypto("RFC 8410 public key not set".into()))?;
-        Rfc8410PublicKey::new(self.kind, pub_b.clone())
+        let bytes = match (&self.public_bytes, self.kind) {
+            (Some(b), _) => b.clone(),
+            (None, Rfc8410Kind::Ed25519) => {
+                let seed = self
+                    .private_bytes
+                    .as_slice()
+                    .try_into()
+                    .map_err(|_| PkiError::Crypto("invalid Ed25519 seed".into()))?;
+                ed25519_dalek::SigningKey::from_bytes(seed)
+                    .verifying_key()
+                    .to_bytes()
+                    .to_vec()
+            }
+            (None, Rfc8410Kind::Ed448) => {
+                ed448_goldilocks_plus::SigningKey::try_from(self.private_bytes.as_slice())
+                    .map_err(|_| PkiError::Crypto("invalid Ed448 seed".into()))?
+                    .verifying_key()
+                    .to_bytes()
+                    .to_vec()
+            }
+            (None, Rfc8410Kind::X25519) => {
+                let seed = self
+                    .private_bytes
+                    .as_slice()
+                    .try_into()
+                    .map_err(|_| PkiError::Crypto("invalid X25519 seed".into()))?;
+                curve25519_dalek::montgomery::MontgomeryPoint::mul_base_clamped(seed)
+                    .to_bytes()
+                    .to_vec()
+            }
+            (None, Rfc8410Kind::X448) => {
+                let seed = self
+                    .private_bytes
+                    .as_slice()
+                    .try_into()
+                    .map_err(|_| PkiError::Crypto("invalid X448 seed".into()))?;
+                x448::x448(seed, x448::X448_BASEPOINT_BYTES)
+                    .ok_or_else(|| PkiError::Crypto("invalid X448 key".into()))?
+                    .to_vec()
+            }
+        };
+        Rfc8410PublicKey::new(self.kind, bytes)
     }
 }
 
@@ -842,7 +874,7 @@ impl PublicKeyInfo {
 }
 
 /// PKCS#8 / RFC 5958 `OneAsymmetricKey` / `PrivateKeyInfo` (`OneAsymmetricKey` and `PrivateKeyInfo` in PHP).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct OneAsymmetricKey {
     version: u8,
     algorithm: AlgorithmIdentifier,
@@ -1063,6 +1095,9 @@ impl OneAsymmetricKey {
     /// Returns [`PkiError::Crypto`] if public key material is not embedded (e.g. RFC 8410 v1 key
     /// without `[1] publicKey`).
     pub fn public_key_info(&self) -> Result<PublicKeyInfo> {
+        if super::mldsa::supported(self.algorithm.oid()) {
+            return super::mldsa::public(self);
+        }
         if let Some(bs) = &self.public_key_data {
             return Ok(PublicKeyInfo::new(self.algorithm.clone(), bs.clone()));
         }
@@ -1166,5 +1201,25 @@ impl OneAsymmetricKey {
         let key = Self::from_ed25519_seed(seed);
         seed.zeroize();
         key
+    }
+}
+impl std::fmt::Debug for RsaPrivateKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RsaPrivateKey([redacted])")
+    }
+}
+impl std::fmt::Debug for EcPrivateKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("EcPrivateKey([redacted])")
+    }
+}
+impl std::fmt::Debug for Rfc8410PrivateKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Rfc8410PrivateKey([redacted])")
+    }
+}
+impl std::fmt::Debug for OneAsymmetricKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OneAsymmetricKey([redacted])")
     }
 }

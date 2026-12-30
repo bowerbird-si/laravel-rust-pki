@@ -1,5 +1,5 @@
 //! Framework-free core for [`laravel-rust-pki`](https://oss.bowerbird.si/pki/): Rust port of
-//! [`spomky-labs/pki-framework`](https://github.com/Spomky-Labs/pki-framework) 1.6.4.
+//! [`spomky-labs/pki-framework`](https://github.com/Spomky-Labs/pki-framework) 1.7.0.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]

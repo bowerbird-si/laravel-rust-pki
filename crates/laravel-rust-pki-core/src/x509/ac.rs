@@ -837,6 +837,8 @@ impl AttributeCertificate {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct AcValidationConfig {
+    /// Check the optional holder digest in addition to holder identity. Off by default.
+    pub object_digest_info_checked: bool,
     /// Holder's certification path.
     pub holder_path: CertificationPath,
     /// Attribute authority's certification path.
@@ -861,6 +863,7 @@ impl AcValidationConfig {
             holder_path,
             issuer_path,
             evaluation_time: None,
+            object_digest_info_checked: false,
             targets: Vec::new(),
             trusted_attribute_authorities: None,
             path_validation_config: PathValidationConfig::default_config(),
@@ -894,6 +897,12 @@ impl AcValidator {
             .holder_path
             .validate(&holder_cfg, crypto)
             .map_err(|e| PkiError::AcValidation(format!("holder path invalid: {e}")))?;
+        if config.object_digest_info_checked
+            && let Some(d) = &ac.ac_info().holder().object_digest_info
+            && !d.identifies_pkc(holder_res.certificate())
+        {
+            return Err(PkiError::AcValidation("holder digest mismatch".into()));
+        }
         let held = ac
             .is_held_by(holder_res.certificate())
             .map_err(|e| PkiError::AcValidation(e.to_string()))?;
@@ -1016,5 +1025,34 @@ impl AcValidator {
         config: &AcValidationConfig,
     ) -> Result<&'a AttributeCertificate> {
         Self::validate(ac, config, &RustCrypto::new())
+    }
+}
+
+impl ObjectDigestInfo {
+    /// Checks the holder public key or certificate digest (ObjectDigestInfo::identifiesPKC).
+    #[must_use]
+    pub fn identifies_pkc(&self, cert: &Certificate) -> bool {
+        use crate::crypto::oid;
+        use sha2::Digest;
+        use subtle::ConstantTimeEq;
+        if self.other_object_type_id.is_some() || self.object_digest.unused_bits() != 0 {
+            return false;
+        }
+        let Ok(data) = (match self.digested_object_type {
+            0 => cert.tbs_certificate().subject_public_key_info().to_der(),
+            1 => cert.to_der(),
+            _ => return false,
+        }) else {
+            return false;
+        };
+        let digest = match self.digest_algorithm.oid() {
+            oid::SHA1 => sha1::Sha1::digest(data).to_vec(),
+            oid::SHA224 => sha2::Sha224::digest(data).to_vec(),
+            oid::SHA256 => sha2::Sha256::digest(data).to_vec(),
+            oid::SHA384 => sha2::Sha384::digest(data).to_vec(),
+            oid::SHA512 => sha2::Sha512::digest(data).to_vec(),
+            _ => return false,
+        };
+        bool::from(digest.ct_eq(self.object_digest.bytes()))
     }
 }

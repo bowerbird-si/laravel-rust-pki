@@ -25,12 +25,16 @@ rand = "0.10"
 sha1 = { version = "0.11", features = ["oid"] }
 sha2 = { version = "0.11", features = ["oid"] }
 md-5 = { version = "0.11", features = ["oid"] }
+ml-dsa = { version = "0.1.3", features = ["zeroize"] }
+pbkdf2 = "0.13"
 rsa = { version = "0.10", features = ["pkcs1v15", "sha1", "hazmat"] }
 p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8"] }
 p384 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8"] }
 p521 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8"] }
 k256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8"] }
 ecdsa = { version = "0.17", default-features = false, features = ["der", "digest", "std"] }
+curve25519-dalek = "5.1"
+x448 = { version = "=0.14.0-pre.12", default-features = false }
 ed25519-dalek = { version = "3.0", features = ["pkcs8"] }
 ed448-goldilocks-plus = "0.18"
 signature = "3"

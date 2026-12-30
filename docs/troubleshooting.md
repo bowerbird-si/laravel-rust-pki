@@ -35,7 +35,7 @@ Common ASN.1, PEM, key, and X.509 validation errors, their causes, and how to fi
 ## FAQ
 
 **Why does `laravel-rust-pki` not check CRLs or OCSP automatically?**
-Upstream `spomky-labs/pki-framework` 1.6.4 does not ship CRL parsing or OCSP clients; it only parses the `CrlDistributionPoints` and `FreshestCrl` extensions. Read those extensions from the validated certificates and integrate your own revocation source when your threat model requires revocation checking.
+Upstream `spomky-labs/pki-framework` 1.7.0 does not ship CRL parsing or OCSP clients; it only parses the `CrlDistributionPoints` and `FreshestCrl` extensions. Read those extensions from the validated certificates and integrate your own revocation source when your threat model requires revocation checking.
 
 **Does `laravel-rust-pki` accept real-world certificates with non-canonical DER inside `TBSCertificate`?**
 `Certificate::from_der` preserves the verbatim `TBSCertificate` DER slice (`raw_tbs_der`) for signature verification so re-encoding never invalidates an existing signature, while still enforcing strict DER framing (no indefinite lengths, no non-minimal tags or lengths).

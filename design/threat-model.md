@@ -47,4 +47,4 @@ Adversaries:
 
 ## Pre-release verification
 
-Before releasing, run the independent `review-port` audit, the independent security review, all 204 PHP parity conformance tests, all security invariant tests, and the four fuzz targets (`parse_asn1`, `parse_pem`, `parse_dn`, `parse_x509`) over their seed corpora.
+Before releasing, run the independent `review-port` audit, the independent security review, all 224 PHP parity conformance tests, all security invariant tests, and the four fuzz targets (`parse_asn1`, `parse_pem`, `parse_dn`, `parse_x509`) over their seed corpora.

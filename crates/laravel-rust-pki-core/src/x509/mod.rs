@@ -8,6 +8,8 @@ pub mod certificate;
 pub mod csr;
 pub mod extension;
 pub mod general_name;
+pub mod host;
+pub use host::HostNameMatcher;
 pub mod path;
 
 pub use ac::{

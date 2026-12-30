@@ -1,5 +1,5 @@
 tagline = "Rust port of spomky-labs/pki-framework: ASN.1 DER, PEM, X.509 certificates, CSRs, and RFC 5280 path validation."
-lead = "Encodes and decodes strict ASN.1 DER and PEM bundles, parses and signs cryptographic keys, X.501 names, X.509 v3 certificates, 20 standard extensions, PKCS#10 CSRs, and RFC 5755 attribute certificates, and runs RFC 5280 certification-path validation. Enforces bounded decode depth, element counts, strict DER rules, and explicit trust anchors. Verified against 204 PHP-generated fixtures."
+lead = "Encodes and decodes strict ASN.1 DER and PEM bundles, parses and signs cryptographic keys, X.501 names, X.509 v3 certificates, 20 standard extensions, PKCS#10 CSRs, and RFC 5755 attribute certificates, and runs RFC 5280 certification-path validation. Enforces bounded decode depth, element counts, strict DER rules, and explicit trust anchors. Verified against 224 PHP-generated fixtures."
 install = "cargo add laravel-rust-pki"
 
 [[feature]]

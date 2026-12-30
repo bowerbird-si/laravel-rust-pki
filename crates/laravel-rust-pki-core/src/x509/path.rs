@@ -365,6 +365,12 @@ fn find_issuers<'a>(target: &Certificate, bundle: &'a CertificateBundle) -> Resu
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct PathValidationConfig {
+    /// Also constrain host-like common names. Off by default.
+    pub common_name_hosts_constrained: bool,
+    /// Also constrain subject email attributes when SAN is present. Off by default.
+    pub subject_email_addresses_constrained: bool,
+    /// None preserves PHP's path-dependent default. Some(false) ignores anchor constraints.
+    pub trust_anchor_constraints_enforced: Option<bool>,
     /// Reference evaluation time (UTC).
     pub date_time: UtcDateTime,
     /// Maximum intermediate path length (default 3).
@@ -406,6 +412,9 @@ impl PathValidationConfig {
             max_length: 3,
             policy_set: vec![ext_oid::ANY_POLICY.to_owned()],
             trust_anchor: None,
+            common_name_hosts_constrained: false,
+            subject_email_addresses_constrained: false,
+            trust_anchor_constraints_enforced: None,
             allowed_signature_algorithms: DEFAULT_ALLOWED_SIGNATURE_ALGORITHMS
                 .iter()
                 .map(|s| (*s).to_owned())
@@ -530,6 +539,7 @@ pub fn key_refusal(pubkey_info: &PublicKeyInfo, minimum_rsa: usize, minimum_ec: 
 /// Successful certification path validation output (`PathValidationResult` in PHP).
 #[derive(Debug, Clone)]
 pub struct PathValidationResult {
+    anchor_policies: Vec<PolicyInformation>,
     certificate: Certificate,
     policies: Vec<PolicyInformation>,
     public_key_info: PublicKeyInfo,
@@ -537,6 +547,11 @@ pub struct PathValidationResult {
 }
 
 impl PathValidationResult {
+    /// Policies in the anchor domain (PHP userConstrainedPolicies).
+    #[must_use]
+    pub fn user_constrained_policies(&self) -> &[PolicyInformation] {
+        &self.anchor_policies
+    }
     /// Returns the validated end-entity certificate.
     #[must_use]
     pub const fn certificate(&self) -> &Certificate {
@@ -577,6 +592,15 @@ impl PathValidator {
         config: &PathValidationConfig,
         crypto: &dyn Crypto,
     ) -> Result<PathValidationResult> {
+        let heads = certificates.first().is_some_and(|c| c.der_equals(trust_anchor));
+        let constrain =
+            config.trust_anchor_constraints_enforced == Some(true) && (!heads || certificates.len() > 1);
+        let certificates =
+            if config.trust_anchor_constraints_enforced.is_some() && heads && certificates.len() > 1 {
+                &certificates[1..]
+            } else {
+                certificates
+            };
         let n = certificates.len();
         if n == 0 {
             return Err(PkiError::PathValidation("empty certification path".into()));
@@ -593,6 +617,63 @@ impl PathValidator {
         let mut working_issuer_name = trust_anchor.tbs_certificate().subject().clone();
         let mut max_path_length: usize = config.max_length;
 
+        let mut policy_set = config.policy_set.clone();
+        if constrain {
+            let tbs = trust_anchor.tbs_certificate();
+            if tbs.subject().is_empty()
+                || config.date_time < tbs.validity().not_before()
+                || config.date_time > tbs.validity().not_after()
+            {
+                return Err(PkiError::PathValidation(
+                    "invalid trust anchor subject or validity".into(),
+                ));
+            }
+            check_critical_extensions(trust_anchor, &config.additional_critical_extensions)?;
+            collect_constraints(tbs, &mut permitted_subtrees, &mut excluded_subtrees)?;
+            for ext in tbs.extensions().all() {
+                match ext.value() {
+                    ExtensionValue::BasicConstraints { ca, path_len } => {
+                        if !ca {
+                            return Err(PkiError::PathValidation("trust anchor is not a CA".into()));
+                        }
+                        if let Some(limit) = path_len {
+                            max_path_length =
+                                max_path_length.min(usize::try_from(*limit).unwrap_or(usize::MAX));
+                        }
+                    }
+                    ExtensionValue::KeyUsage(ku) if !ku.has(KeyUsageFlags::KEY_CERT_SIGN) => {
+                        return Err(PkiError::PathValidation("trust anchor lacks keyCertSign".into()));
+                    }
+                    ExtensionValue::PolicyConstraints {
+                        require_explicit_policy,
+                        inhibit_policy_mapping,
+                    } => {
+                        if require_explicit_policy.is_some() {
+                            explicit_policy = 0
+                        }
+                        if inhibit_policy_mapping.is_some() {
+                            policy_mapping = 0
+                        }
+                    }
+                    ExtensionValue::InhibitAnyPolicy(_) => inhibit_any_policy = 0,
+                    ExtensionValue::CertificatePolicies(cp)
+                        if !cp.iter().any(|p| p.oid == ext_oid::ANY_POLICY) =>
+                    {
+                        let all =
+                            policy_set.is_empty() || policy_set.iter().any(|p| p == ext_oid::ANY_POLICY);
+                        policy_set = cp
+                            .iter()
+                            .filter(|p| all || policy_set.contains(&p.oid))
+                            .map(|p| p.oid.clone())
+                            .collect();
+                        if policy_set.is_empty() {
+                            return Err(PkiError::PathValidation("no common trust anchor policy".into()));
+                        }
+                    }
+                    _ => (),
+                }
+            }
+        }
         for (i, cert) in certificates.iter().enumerate() {
             let is_final = i + 1 == n;
             let tbs = cert.tbs_certificate();
@@ -643,7 +724,7 @@ impl PathValidator {
                 .is_self_issued()
                 .map_err(|e| PkiError::PathValidation(e.to_string()))?;
             if is_final || !self_issued {
-                check_certificate_name_constraints(cert, &permitted_subtrees, &excluded_subtrees)?;
+                check_certificate_name_constraints(config, cert, &permitted_subtrees, &excluded_subtrees)?;
             }
 
             // 6.1.3(d)(e): certificate policies
@@ -691,28 +772,7 @@ impl PathValidator {
                 working_public_key_algo = working_public_key.algorithm_identifier().clone();
 
                 // 6.1.4(g): name constraints
-                if let Some(ext) = tbs.extensions().get(ext_oid::NAME_CONSTRAINTS)
-                    && let ExtensionValue::NameConstraints { permitted, excluded } = ext.value()
-                {
-                    if permitted.is_none() && excluded.is_none() {
-                        return Err(PkiError::PathValidation(
-                            "NameConstraints extension must contain permitted or excluded subtrees".into(),
-                        ));
-                    }
-                    if let Some(p) = permitted {
-                        for s in p {
-                            assert_subtree_supported(s)?;
-                        }
-                        permitted_subtrees.push(p.clone());
-                    }
-                    if let Some(e) = excluded {
-                        for s in e {
-                            assert_subtree_supported(s)?;
-                        }
-                        excluded_subtrees.extend(e.iter().cloned());
-                    }
-                }
-
+                collect_constraints(tbs, &mut permitted_subtrees, &mut excluded_subtrees)?;
                 // 6.1.4(h): decrement policy counters if not self-issued
                 if !self_issued {
                     explicit_policy = explicit_policy.saturating_sub(1);
@@ -728,26 +788,23 @@ impl PathValidator {
                     } = ext.value()
                 {
                     if let Some(req) = *require_explicit_policy
-                        && req >= 0
-                        && (req as usize) < explicit_policy
+                        && (req.max(0) as usize) < explicit_policy
                     {
-                        explicit_policy = req as usize;
+                        explicit_policy = req.max(0) as usize;
                     }
                     if let Some(inh) = *inhibit_policy_mapping
-                        && inh >= 0
-                        && (inh as usize) < policy_mapping
+                        && (inh.max(0) as usize) < policy_mapping
                     {
-                        policy_mapping = inh as usize;
+                        policy_mapping = inh.max(0) as usize;
                     }
                 }
 
                 // 6.1.4(j): inhibit anyPolicy
                 if let Some(ext) = tbs.extensions().get(ext_oid::INHIBIT_ANY_POLICY)
                     && let ExtensionValue::InhibitAnyPolicy(skip) = ext.value()
-                    && *skip >= 0
-                    && (*skip as usize) < inhibit_any_policy
+                    && ((*skip).max(0) as usize) < inhibit_any_policy
                 {
-                    inhibit_any_policy = *skip as usize;
+                    inhibit_any_policy = (*skip).max(0) as usize;
                 }
 
                 // 6.1.4(k): basicConstraints (v3 requires cA=true; v1 rejected unless legacy flag)
@@ -824,7 +881,7 @@ impl PathValidator {
                 check_critical_extensions(cert, &config.additional_critical_extensions)?;
 
                 if let Some(ref mut tree) = policy_tree
-                    && !tree.calculate_intersection(&config.policy_set, n)?
+                    && !tree.calculate_intersection(&policy_set, n)?
                 {
                     policy_tree = None;
                 }
@@ -834,8 +891,13 @@ impl PathValidator {
             }
         }
 
+        let anchor_policies = policy_tree
+            .as_ref()
+            .map(|t| t.anchor_domain(n))
+            .unwrap_or_default();
         let policies = policy_tree.map(|t| t.policies_at_depth(n)).unwrap_or_default();
         Ok(PathValidationResult {
+            anchor_policies,
             certificate: certificates[n - 1].clone(),
             policies,
             public_key_info: working_public_key,
@@ -883,7 +945,7 @@ fn assert_subtree_supported(subtree: &GeneralSubtree) -> Result<()> {
     }
 }
 
-fn certificate_names(cert: &Certificate) -> Vec<GeneralName> {
+fn certificate_names(cert: &Certificate, cfg: &PathValidationConfig) -> Result<Vec<GeneralName>> {
     let tbs = cert.tbs_certificate();
     let mut names = Vec::new();
     if !tbs.subject().is_empty() {
@@ -893,17 +955,28 @@ fn certificate_names(cert: &Certificate) -> Vec<GeneralName> {
         && let ExtensionValue::SubjectAltName(gns) = ext.value()
     {
         names.extend(gns.all().iter().cloned());
-    } else if let Ok(emails) = tbs.subject().all_values_of(attr_oid::EMAIL_ADDRESS) {
+    }
+    if cfg.subject_email_addresses_constrained || !tbs.extensions().has(ext_oid::SUBJECT_ALT_NAME) {
+        let emails = tbs.subject().all_values_of(attr_oid::EMAIL_ADDRESS)?;
         for email in emails {
-            if let Ok(gn) = GeneralName::rfc822(email.string_value()) {
-                names.push(gn);
+            names.push(
+                GeneralName::rfc822(email.string_value())
+                    .map_err(|_| PkiError::PathValidation("invalid subject email".into()))?,
+            );
+        }
+    }
+    if cfg.common_name_hosts_constrained {
+        for cn in tbs.subject().all_values_of(attr_oid::COMMON_NAME)? {
+            if let Some(host) = super::host::common_host(&cn.string_value()) {
+                names.push(GeneralName::DnsName(host.to_owned()));
             }
         }
     }
-    names
+    Ok(names)
 }
 
 fn check_certificate_name_constraints(
+    cfg: &PathValidationConfig,
     cert: &Certificate,
     permitted_sets: &[Vec<GeneralSubtree>],
     excluded: &[GeneralSubtree],
@@ -911,7 +984,7 @@ fn check_certificate_name_constraints(
     if permitted_sets.is_empty() && excluded.is_empty() {
         return Ok(());
     }
-    let names = certificate_names(cert);
+    let names = certificate_names(cert, cfg)?;
     let mut comparisons = 0usize;
 
     for name in &names {
@@ -1459,6 +1532,35 @@ impl PolicyTree {
         }
     }
 
+    fn anchor_domain(&self, n: usize) -> Vec<PolicyInformation> {
+        let mut current = vec![0];
+        let mut policies = Vec::new();
+        let mut seen = HashSet::new();
+        for depth in 1..=n {
+            let mut next = Vec::new();
+            for parent in current {
+                for &idx in &self.nodes[parent].children {
+                    let node = &self.nodes[idx];
+                    if !node.alive {
+                        continue;
+                    }
+                    if node.valid_policy == ext_oid::ANY_POLICY && depth < n {
+                        next.push(idx);
+                    } else if seen.insert(&node.valid_policy) {
+                        policies.push(PolicyInformation {
+                            oid: node.valid_policy.clone(),
+                            qualifiers: node.qualifiers.clone(),
+                        });
+                    }
+                }
+            }
+            current = next;
+            if current.is_empty() {
+                break;
+            }
+        }
+        policies
+    }
     fn policies_at_depth(&self, depth: usize) -> Vec<PolicyInformation> {
         self.nodes_at_depth(depth)
             .into_iter()
@@ -1468,4 +1570,34 @@ impl PolicyTree {
             })
             .collect()
     }
+}
+
+fn collect_constraints(
+    tbs: &TbsCertificate,
+    permitted_subtrees: &mut Vec<Vec<GeneralSubtree>>,
+    excluded_subtrees: &mut Vec<GeneralSubtree>,
+) -> Result<()> {
+    if let Some(ext) = tbs.extensions().get(ext_oid::NAME_CONSTRAINTS)
+        && let ExtensionValue::NameConstraints { permitted, excluded } = ext.value()
+    {
+        if permitted.as_ref().is_none_or(Vec::is_empty) && excluded.as_ref().is_none_or(Vec::is_empty) {
+            return Err(PkiError::PathValidation(
+                "NameConstraints extension must contain permitted or excluded subtrees".into(),
+            ));
+        }
+        if let Some(p) = permitted {
+            for s in p {
+                assert_subtree_supported(s)?;
+            }
+            permitted_subtrees.push(p.clone());
+        }
+        if let Some(e) = excluded {
+            for s in e {
+                assert_subtree_supported(s)?;
+            }
+            excluded_subtrees.extend(e.iter().cloned());
+        }
+    }
+
+    Ok(())
 }

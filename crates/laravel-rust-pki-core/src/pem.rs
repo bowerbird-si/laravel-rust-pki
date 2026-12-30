@@ -42,17 +42,40 @@ pub mod pem_type {
 pub const DEFAULT_MAX_PEM_LEN: usize = 16 * 1024 * 1024;
 
 /// A single PEM-encoded block (`CryptoEncoding\PEM` in PHP).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Pem {
+    headers: Vec<(String, String)>,
     pem_type: String,
     data: Vec<u8>,
 }
 
 impl Pem {
+    /// Ordered encapsulation fields (PEM::headers).
+    #[must_use]
+    pub fn headers(&self) -> &[(String, String)] {
+        &self.headers
+    }
+    /// Looks up a case-sensitive header (PEM::header).
+    #[must_use]
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    }
+    /// Identifies traditional OpenSSL PEM encryption (PEM::isEncrypted).
+    #[must_use]
+    pub fn is_encrypted(&self) -> bool {
+        self.header("Proc-Type")
+            .and_then(|v| v.split_once(','))
+            .is_some_and(|(a, b)| a.trim() == "4" && b.trim() == "ENCRYPTED")
+    }
+
     /// Creates a new PEM block from its label and raw binary DER payload.
     #[must_use]
     pub fn new(pem_type: impl Into<String>, data: Vec<u8>) -> Self {
         Self {
+            headers: vec![],
             pem_type: pem_type.into(),
             data,
         }
@@ -106,6 +129,15 @@ impl Pem {
         out.push_str("-----BEGIN ");
         out.push_str(&self.pem_type);
         out.push_str("-----\n");
+        for (name, value) in &self.headers {
+            out.push_str(name);
+            out.push_str(": ");
+            out.push_str(value);
+            out.push('\n');
+        }
+        if !self.headers.is_empty() {
+            out.push('\n');
+        }
         for chunk in b64.as_bytes().chunks(64) {
             if let Ok(line) = std::str::from_utf8(chunk) {
                 out.push_str(line);
@@ -119,8 +151,18 @@ impl Pem {
     }
 }
 
+impl fmt::Debug for Pem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Pem")
+            .field("label", &self.pem_type)
+            .finish_non_exhaustive()
+    }
+}
 impl fmt::Display for Pem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.pem_type.contains("PRIVATE KEY") {
+            return f.write_str("[redacted private key]");
+        }
         f.write_str(&self.to_pem_string())
     }
 }
@@ -223,6 +265,9 @@ impl PemBundle {
 
 impl fmt::Display for PemBundle {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.all().iter().any(|p| p.pem_type().contains("PRIVATE KEY")) {
+            return f.write_str("[redacted PEM bundle]");
+        }
         f.write_str(&self.to_pem_string())
     }
 }
@@ -267,7 +312,36 @@ fn parse_pem_blocks(input: &str, stop_after_first: bool) -> Result<Vec<Pem>> {
 
         let end_marker = format!("-----END {label}-----");
         // Scan payload characters (only base64 alphabet + \r \n \t space)
-        let mut scan = after_header;
+        let mut payload = after_header;
+        let mut headers = Vec::new();
+        let mut fields = input[after_header..].trim_start_matches(['\r', '\n']);
+        let mut seen = std::collections::HashSet::new();
+        while let Some(end) = fields.find(['\r', '\n']) {
+            let line = &fields[..end];
+            if line.is_empty() {
+                if !headers.is_empty() {
+                    payload = input.len() - fields.len();
+                }
+                break;
+            }
+            let Some((name, val)) = line.split_once(':') else {
+                break;
+            };
+            if name.is_empty()
+                || !name.as_bytes()[0].is_ascii_alphanumeric()
+                || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+                || !val.bytes().all(|c| c == 9 || (32..=126).contains(&c))
+                || !seen.insert(name)
+            {
+                return Err(PkiError::Pem("invalid PEM header".into()));
+            }
+            headers.push((name.to_owned(), val.trim().to_owned()));
+            fields = &fields[end + if fields[end..].starts_with("\r\n") { 2 } else { 1 }..];
+        }
+        if !headers.is_empty() && payload == after_header {
+            return Err(PkiError::Pem("missing header separator".into()));
+        }
+        let mut scan = payload;
         while scan < bytes.len() {
             let b = bytes[scan];
             if b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=' | b'\r' | b'\n' | b'\t' | b' ') {
@@ -282,7 +356,7 @@ fn parse_pem_blocks(input: &str, stop_after_first: bool) -> Result<Vec<Pem>> {
             && matches!(bytes[scan - 1], b'\r' | b'\n')
             && input[scan..].starts_with(&end_marker)
         {
-            let raw_payload = &input[after_header..scan];
+            let raw_payload = &input[payload..scan];
             let cleaned: String = raw_payload.chars().filter(|c| !c.is_ascii_whitespace()).collect();
             if !cleaned.len().is_multiple_of(4) {
                 return Err(PkiError::Pem(
@@ -292,7 +366,9 @@ fn parse_pem_blocks(input: &str, stop_after_first: bool) -> Result<Vec<Pem>> {
             let decoded = STANDARD
                 .decode(cleaned.as_bytes())
                 .map_err(|e| PkiError::Pem(format!("invalid PEM base64 payload: {e}")))?;
-            out.push(Pem::new(label, decoded));
+            let mut pem = Pem::new(label, decoded);
+            pem.headers = headers;
+            out.push(pem);
             pos = scan + end_marker.len();
             if stop_after_first {
                 return Ok(out);

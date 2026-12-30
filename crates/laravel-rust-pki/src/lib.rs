@@ -1,4 +1,4 @@
-//! Rust port of [`spomky-labs/pki-framework`](https://github.com/Spomky-Labs/pki-framework) 1.6.4
+//! Rust port of [`spomky-labs/pki-framework`](https://github.com/Spomky-Labs/pki-framework) 1.7.0
 //! for [Laravel for Rust](https://github.com/laravel/rust-framework): ASN.1 DER encoding and
 //! decoding, PEM bundles, cryptographic keys and signatures, X.501 distinguished names, X.509
 //! certificates, extensions, PKCS#10 CSRs, RFC 5755 attribute certificates, and RFC 5280

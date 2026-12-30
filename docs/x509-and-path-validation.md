@@ -48,7 +48,7 @@ When building a certificate from a CSR with `TbsCertificate::from_csr(&csr, allo
 - Certificate policy tree evaluation (`CertificatePolicies`, `PolicyMappings`, `PolicyConstraints`, `InhibitAnyPolicy`) with bounded node and step counts
 - Rejection of unrecognized critical extensions unless explicitly listed in `additional_critical_extensions`
 
-Note on revocation: upstream `spomky-labs/pki-framework` 1.6.4 does not include CRL parsing or OCSP checking. `laravel-rust-pki` parses `CrlDistributionPoints` and `FreshestCrl` extensions so your application can integrate external revocation checks when required.
+Note on revocation: upstream `spomky-labs/pki-framework` 1.7.0 does not include CRL parsing or OCSP checking. `laravel-rust-pki` parses `CrlDistributionPoints` and `FreshestCrl` extensions so your application can integrate external revocation checks when required.
 
 ## RFC 5755 attribute certificates
 

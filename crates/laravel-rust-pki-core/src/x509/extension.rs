@@ -462,7 +462,7 @@ impl Target {
     }
 }
 
-/// Typed extension payload covering all 20 concrete extensions in `spomky-labs/pki-framework` 1.6.4
+/// Typed extension payload covering all 20 concrete extensions in `spomky-labs/pki-framework` 1.7.0
 /// plus [`ExtensionValue::Unknown`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]

@@ -82,6 +82,16 @@ impl RustCrypto {
 
 impl Crypto for RustCrypto {
     fn supports_signature_algorithm(&self, algo: &AlgorithmIdentifier) -> bool {
+        if algo.oid() == super::oid::RSASSA_PSS_ENCRYPTION {
+            return algo
+                .parameters_asn1()
+                .ok()
+                .flatten()
+                .is_some_and(|p| super::pss::PssParameters::from_asn1(&p).is_ok());
+        }
+        if super::mldsa::supported(algo.oid()) {
+            return true;
+        }
         matches!(
             algo,
             AlgorithmIdentifier::Md5WithRsa
@@ -114,6 +124,9 @@ impl Crypto for RustCrypto {
             )));
         }
 
+        if super::mldsa::supported(algo.oid()) {
+            return super::mldsa::sign(private_key, data);
+        }
         match algo {
             AlgorithmIdentifier::Md5WithRsa
             | AlgorithmIdentifier::Sha1WithRsa
@@ -198,6 +211,11 @@ impl Crypto for RustCrypto {
         public_key: &PublicKeyInfo,
         algo: &AlgorithmIdentifier,
     ) -> Result<bool> {
+        if algo.oid() == super::oid::RSASSA_PSS_ENCRYPTION
+            && algo.supports_key_algorithm(public_key.algorithm_identifier())
+        {
+            return super::pss::verify(data, signature, public_key, algo);
+        }
         if !algo.supports_key_algorithm(public_key.algorithm_identifier()) {
             return Err(PkiError::Crypto(format!(
                 "signature algorithm {} does not support key algorithm {}",
@@ -206,6 +224,9 @@ impl Crypto for RustCrypto {
             )));
         }
 
+        if super::mldsa::supported(algo.oid()) {
+            return super::mldsa::verify(public_key, data, signature);
+        }
         match algo {
             AlgorithmIdentifier::Md5WithRsa
             | AlgorithmIdentifier::Sha1WithRsa

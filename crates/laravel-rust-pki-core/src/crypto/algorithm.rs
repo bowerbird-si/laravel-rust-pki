@@ -389,6 +389,15 @@ impl AlgorithmIdentifier {
         let param = seq.get(1);
 
         match algo_oid {
+            oid::RSASSA_PSS_ENCRYPTION => {
+                if let Some(v) = param {
+                    super::pss::PssParameters::from_asn1(v)?;
+                }
+                Ok(Self::Generic {
+                    oid: algo_oid.to_owned(),
+                    parameters: param.cloned(),
+                })
+            }
             oid::RSA_ENCRYPTION => {
                 require_null_param(param, algo_oid)?;
                 Ok(Self::RsaEncryption)
@@ -484,19 +493,19 @@ impl AlgorithmIdentifier {
                 Ok(Self::EcdsaWithSha1)
             }
             oid::ECDSA_WITH_SHA224 => {
-                require_no_param(param, algo_oid)?;
+                optional_null_param(param, algo_oid)?;
                 Ok(Self::EcdsaWithSha224)
             }
             oid::ECDSA_WITH_SHA256 => {
-                require_no_param(param, algo_oid)?;
+                optional_null_param(param, algo_oid)?;
                 Ok(Self::EcdsaWithSha256)
             }
             oid::ECDSA_WITH_SHA384 => {
-                require_no_param(param, algo_oid)?;
+                optional_null_param(param, algo_oid)?;
                 Ok(Self::EcdsaWithSha384)
             }
             oid::ECDSA_WITH_SHA512 => {
-                require_no_param(param, algo_oid)?;
+                optional_null_param(param, algo_oid)?;
                 Ok(Self::EcdsaWithSha512)
             }
             oid::AES_128_CBC => Ok(Self::Aes128Cbc {
@@ -515,6 +524,13 @@ impl AlgorithmIdentifier {
                 iv: parse_iv::<8>(param, algo_oid)?,
             }),
             oid::RC2_CBC => parse_rc2_params(param),
+            other if super::mldsa::supported(other) => {
+                require_no_param(param, other)?;
+                Ok(Self::Generic {
+                    oid: other.to_owned(),
+                    parameters: None,
+                })
+            }
             other => Ok(Self::Generic {
                 oid: other.to_owned(),
                 parameters: param.cloned(),
@@ -544,6 +560,10 @@ impl AlgorithmIdentifier {
             oid::ECDSA_WITH_SHA512 => Ok(Self::EcdsaWithSha512),
             oid::ED25519 => Ok(Self::Ed25519),
             oid::ED448 => Ok(Self::Ed448),
+            id if super::mldsa::supported(id) => Ok(Self::Generic {
+                oid: id.to_owned(),
+                parameters: None,
+            }),
             other => Err(PkiError::Crypto(format!(
                 "unsupported signature algorithm OID: {other}"
             ))),
@@ -634,13 +654,25 @@ impl AlgorithmIdentifier {
             Self::DesCbc { .. } => "desCBC",
             Self::DesEde3Cbc { .. } => "des-EDE3-CBC",
             Self::Rc2Cbc { .. } => "rc2-cbc",
-            Self::Generic { oid, .. } => oid,
+            Self::Generic { oid, .. } => match oid.as_str() {
+                super::mldsa::ML_DSA_44 => "id-ml-dsa-44",
+                super::mldsa::ML_DSA_65 => "id-ml-dsa-65",
+                super::mldsa::ML_DSA_87 => "id-ml-dsa-87",
+                oid::RSASSA_PSS_ENCRYPTION => "rsassaPss",
+                other => other,
+            },
         }
     }
 
     /// Returns `true` if this algorithm is a signature algorithm (`SignatureAlgorithmIdentifier`).
     #[must_use]
-    pub const fn is_signature_algorithm(&self) -> bool {
+    pub fn is_signature_algorithm(&self) -> bool {
+        if self.oid() == oid::RSASSA_PSS_ENCRYPTION {
+            return true;
+        }
+        if super::mldsa::supported(self.oid()) {
+            return true;
+        }
         matches!(
             self,
             Self::Md2WithRsa
@@ -665,6 +697,12 @@ impl AlgorithmIdentifier {
     /// (`SignatureAlgorithmIdentifier::supportsKeyAlgorithm` in PHP).
     #[must_use]
     pub fn supports_key_algorithm(&self, key_algo: &Self) -> bool {
+        if self.oid() == oid::RSASSA_PSS_ENCRYPTION {
+            return matches!(key_algo.oid(), oid::RSA_ENCRYPTION | oid::RSASSA_PSS_ENCRYPTION);
+        }
+        if super::mldsa::supported(self.oid()) {
+            return self == key_algo;
+        }
         match self {
             Self::Md2WithRsa
             | Self::Md4WithRsa
